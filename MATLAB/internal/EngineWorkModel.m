@@ -61,6 +61,10 @@ classdef EngineWorkModel
             options.progressFcn=@(message,fraction)sendProgress(struct('Message',message,'Fraction',fraction));
             report=compareEngineReferences(audioFolder,guides,options);
         end
+
+        function report = whineComparison(result,sendProgress)
+            report=compareEngineWhine(result,sendProgress);
+        end
     end
     methods (Static,Access=private)
         function valid = validAuxiliary(auxiliary,audioFolder)

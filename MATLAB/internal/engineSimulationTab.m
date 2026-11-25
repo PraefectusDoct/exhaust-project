@@ -3,9 +3,9 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
     if nargin<4, requestReview = []; end
     rpmDefaults=engineRPMDefaults;
     layout = uigridlayout(parent,[2 2],'ColumnWidth',{'3x','7x'},'RowHeight',{'1x',78});
-    sidebar = uigridlayout(layout,[3 1],'RowHeight',{1460,146,500},'Scrollable','on');
-    settings = uigridlayout(sidebar,[33 2],'RowHeight', ...
-        {24,28,24,200,28,24,28,28,24,28,24,28,24,28,24,28,24,28,24,28,24,28,28,28,24,28,24,28,30,28,100,28,28});
+    sidebar = uigridlayout(layout,[3 1],'RowHeight',{1540,146,500},'Scrollable','on');
+    settings = uigridlayout(sidebar,[35 2],'RowHeight', ...
+        {24,28,24,200,28,24,28,28,24,28,24,28,24,28,24,28,24,28,24,28,24,28,28,28,24,28,24,28,30,30,28,28,100,28,28});
     settings.Scrollable = 'off';
     settings.ColumnWidth = {'1x','1x'};
     labelAt('Preset',1,1);
@@ -77,19 +77,25 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
     diagnosticsButton=uibutton(settings,'Text','View first-clip fit diagnostics', ...
         'Tag','ViewFitDiagnostics','ButtonPushedFcn',@viewFitDiagnostics);
     diagnosticsButton.Layout.Row=29;diagnosticsButton.Layout.Column=[1 2];
+    whineCompare=uibutton(settings,'Text','Compare first-pull whine', ...
+        'Tag','CompareMatchedWhine','ButtonPushedFcn',@compareWhine);
+    whineCompare.Layout.Row=30;whineCompare.Layout.Column=[1 2];
+    useWhineFit=uicheckbox(settings,'Text','Use matched whine fit','Value',false, ...
+        'Enable','off','Tag','UseMatchedWhineFit','ValueChangedFcn',@commitPoints);
+    useWhineFit.Layout.Row=31;useWhineFit.Layout.Column=[1 2];
     useSourceAnchors=uicheckbox(settings,'Text','Use recording RPM anchors','Value',true, ...
         'Tag','UseSourceRPMAnchors','ValueChangedFcn',@sourceAnchorChanged);
-    useSourceAnchors.Layout.Row=30;useSourceAnchors.Layout.Column=[1 2];
+    useSourceAnchors.Layout.Row=32;useSourceAnchors.Layout.Column=[1 2];
     sourceNote=uilabel(settings,'Text','Source RPM calibration pending.','WordWrap','on', ...
         'Tag','SourceRPMCalibrationNote');
-    sourceNote.Layout.Row=31;sourceNote.Layout.Column=[1 2];
+    sourceNote.Layout.Row=33;sourceNote.Layout.Column=[1 2];
     sourceDetails=uibutton(settings,'Text','RPM reference details / road-speed hypotheses', ...
         'Tag','SourceRPMDetails','ButtonPushedFcn',@showSourceDetails);
-    sourceDetails.Layout.Row=32;sourceDetails.Layout.Column=[1 2];
-    labelAt('Starting fuel (US gal)',33,1);
+    sourceDetails.Layout.Row=34;sourceDetails.Layout.Column=[1 2];
+    labelAt('Starting fuel (US gal)',35,1);
     startingFuel=field(rpmDefaults.fuelTankGallons,[0 rpmDefaults.fuelTankGallons]);
     startingFuel.Tag='StartingFuelGallons';
-    startingFuel.Layout.Row=33;startingFuel.Layout.Column=2;
+    startingFuel.Layout.Row=35;startingFuel.Layout.Column=2;
     startingFuel.ValueChangedFcn=@updateFuel;
     labelAt('First-clip reference fit',19,2);
     calibrateButton=uibutton(settings,'Text','Fit first-clip balance', ...
@@ -193,6 +199,8 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
     playbackRevision=0;
     accepted = false;
     calibrationReport = [];
+    appliedWhineReport=[];
+    whineFigure=[];
     sourceCalibrationKey="";
     auxiliaryCache = [];
     presetRelease = true;
@@ -244,6 +252,8 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
         unassignedPitch,'Unassigned pitch response','Pitch response of unassigned tones only. One follows RPM, zero holds frequency, and intermediate values follow partially. Residual noise uses measured spectral evolution separately. This is an experimental control because the group mixes unknown sources.'
         unassignedRPM,'Unassigned RPM level','Independent amplitude exponent for the unassigned group. Zero adds no RPM level scaling; positive values grow with RPM and negative values soften it. Its own smoothed throttle response remains active.'
         diagnosticsButton,'First-clip diagnostics','After fitting, inspect short sections for low, whine-range and high-frequency level differences, spectral shape and ridge errors. Targets the first clip reconstruction only; signed level differences are simulated minus reference.'
+        whineCompare,'Matched whine comparison','Compare reconstructed and simulated whine at the same estimated RPM and shifts. Tests order tracking, recovery of related tones, and the whine response around onset and shifts.'
+        useWhineFit,'Use matched whine fit','Apply the selected whine changes to the matching first-pull source. Uncheck and regenerate for the previous sound.'
         calibrateButton,'First-clip fit','Fit only sounds.mp3 from 0 to 3.2 seconds with a bounded engine/whine level search and an estimated four-shift profile. Applies to the Challenger reference test, not a validated general vehicle model.'
         soundComponent,'Sound component','Listen to all sound, engine candidates, whine candidates, or unassigned tones and residual noise. These groups are estimates from tone behavior, not confirmed physical sources. Changing this selection regenerates the simulation audio.'
         addButton,'Add point','Add a throttle point at the midpoint of the largest gap. Then edit the table row or drag its marker.'
@@ -347,6 +357,7 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
     function invalidate(varargin)
         tasks.cancel('simulation');tasks.cancel('referenceFit');
         calibrateButton.Enable='on';
+        useWhineFit.Enable=matlab.lang.OnOffSwitchState(matchesWhineSource(simulationSource(),appliedWhineReport));
         stopPlayback();
         samples = []; timeline = []; audioTimelineOffset = 0;
         engineView.clear();
@@ -389,6 +400,9 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
             'unassignedPitchSensitivity',unassignedPitch.Value,'unassignedRPMExponent',unassignedRPM.Value, ...
             'useSourceCalibration',useSourceAnchors.Value);
         options=mergeSettings(options,current);
+        if useWhineFit.Value && matchesWhineSource(simulationSource(),appliedWhineReport)
+            options=mergeSettings(options,appliedWhineReport.settings);
+        end
         if ~useSourceAnchors.Value
             fields={'sourceRPMTime','sourceRPMValues','sourceGearTime','sourceGearValues'};
             present=fields(isfield(options,fields));
@@ -532,6 +546,52 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
             message.Text=['Reference fitting failed: ' err.message];
         end
         calibrateButton.Enable='on';
+    end
+
+    function compareWhine(varargin)
+        whineCompare.Enable='off';
+        tasks.run('whineComparison',@EngineWorkModel.whineComparison,{simulationSource()}, ...
+            @whineComparisonReady,@whineComparisonFailed);
+    end
+
+    function whineComparisonReady(report)
+        whineCompare.Enable='on';
+        if isgraphics(whineFigure),close(whineFigure);end
+        whineFigure=showEngineWhineComparison(report,@()applyWhineFit(report),@stopForWhine);
+    end
+
+    function whineComparisonFailed(err)
+        whineCompare.Enable='on';
+        message.Text=err.message;
+    end
+
+    function enabled=applyWhineFit(report)
+        enabled=matchesWhineSource(simulationSource(),report);
+        if ~enabled,return;end
+        appliedWhineReport=report;
+        useWhineFit.Enable='on';
+        useWhineFit.Value=true;
+        commitPoints();
+    end
+
+    function matched=matchesWhineSource(source,report)
+        matched=~isempty(report) && ~isempty(source) && ...
+            strcmpi(source.sourcePath,report.sourceResult.sourcePath) && ...
+            isequal(source.sourceBounds,report.sourceResult.sourceBounds) && ...
+            isequal(source.componentGrouping,report.sourceResult.componentGrouping) && ...
+            isequaln(source.tracks,report.sourceResult.tracks);
+    end
+
+    function stopForWhine()
+        stopPlayback();
+        stopComparison();
+    end
+
+    function source=simulationSource()
+        source=getResult();
+        if strcmp(preset.Value,'Challenger reference') && ~isempty(calibrationReport) && presetRelease
+            source=calibrationReport.fittedResult;
+        end
     end
 
     function viewFitDiagnostics(varargin)
@@ -807,10 +867,7 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
         tailCurve=[];
         playButton.Enable='off';
         message.Text='Generating simulation in the background...';
-        sourceModel=getResult();
-        if strcmp(preset.Value,'Challenger reference') && ~isempty(calibrationReport) && presetRelease
-            sourceModel=calibrationReport.fittedResult;
-        end
+        sourceModel=simulationSource();
         audioFolder=engineAudioFolder();
         tasks.run('simulation',@EngineWorkModel.generation, ...
             {sourceModel,points,getOptions(),audioFolder,auxiliaryCache}, ...
@@ -1097,6 +1154,8 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
 
     function closeEditor(varargin)
         tasks.cancel('simulation');tasks.cancel('referenceFit');
+        tasks.cancel('whineComparison');
+        if isgraphics(whineFigure),close(whineFigure);end
         cancelDrag(); stopPlayback();
         engineView.close();
     end

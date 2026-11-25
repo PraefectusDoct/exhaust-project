@@ -3,7 +3,8 @@ function model=engineEvolutionModel(result,options)
 % Uses fitted parameters, never stored recording samples. Source RPM is an
 % estimate: explicit reference trajectories take precedence over spectral shift.
 model=struct('frequencies',[],'groups',strings(0,1),'pitch',[], ...
-    'amplitudes',[],'gears',1,'sourceTime',[],'sourcePitch',[],'method',"Unavailable");
+    'amplitudes',[],'gears',1,'sourceTime',[],'sourcePitch',[],'method',"Unavailable", ...
+    'whineOrders',struct('stableTracks',0,'recoveredTracks',0,'referenceHz',[]));
 options=engineSourceOptions(result,options);
 if ~isfield(result,'tracks') || isempty(result.tracks),return;end
 tracks=result.tracks;
@@ -51,6 +52,12 @@ else
     groups(tracks.Hz<=1500)="engine";groups(tracks.Hz>=2000)="whine";
 end
 names=["engine","whine","unassigned"];
+if isfield(options,'whineOrderMode') && options.whineOrderMode>0 && ...
+        isfield(options,'sourceRPMTime') && numel(options.sourceRPMTime)>1 && ...
+        isfield(result,'candidateGuides') && ismember('CandidateGroup',tracks.Properties.VariableNames)
+    [frequency,groups,model.whineOrders]=engineWhineOrders( ...
+        tracks,rowPitch,groups,result.candidateGuides,options.whineOrderMode);
+end
 [~,group]=ismember(groups,names);group(group==0)=3;
 % Fine order bins coalesce successive fitted observations without retaining
 % one oscillator for every time window. Weighted centers retain sub-bin detail.

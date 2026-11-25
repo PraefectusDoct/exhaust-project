@@ -9,6 +9,7 @@ defaults=struct('referenceRPM',rpmDefaults.manualReferenceRPM,'noiseLevel',1,'co
     'engineStrength',1,'whineStrength',1,'rpmSensitivity',1, ...
     'engineRPMExponent',.2,'whineRPMExponent',-.5,'idleStrength',.6, ...
     'transientWhineStrength',.35,'spectralEvolution',1,'whineAttack',.10,'whineRelease',.30, ...
+    'whineOrderMode',0,'whinePedalExponent',.7,'whineShiftDepth',1,'whineReferenceGain',1, ...
     'idleFadeInSeconds',7,'idleReleaseSeconds',.04, ...
     'idleAttackSeconds',.12,'idleFullRPM',800,'idleCeilingRPM',1500, ...
     'idleFadeCurvature',2, ...
@@ -30,6 +31,10 @@ end
 validateattributes(options.spectralEvolution,{'numeric','logical'},{'scalar','real','finite','>=',0,'<=',1});
 validateattributes(options.whineAttack,{'numeric'},{'scalar','real','finite','positive'});
 validateattributes(options.whineRelease,{'numeric'},{'scalar','real','finite','positive'});
+validateattributes(options.whineOrderMode,{'numeric'},{'scalar','integer','>=',0,'<=',2});
+validateattributes(options.whinePedalExponent,{'numeric'},{'scalar','real','finite','positive'});
+validateattributes(options.whineShiftDepth,{'numeric'},{'scalar','real','finite','>=',0,'<=',1});
+validateattributes(options.whineReferenceGain,{'numeric'},{'scalar','real','finite','nonnegative'});
 validateattributes(options.downshiftWhineStrength,{'numeric'},{'scalar','real','finite','>=',0,'<=',2});
 validateattributes(options.includeUnassigned,{'logical','numeric'},{'scalar','binary'});
 validateattributes(options.textureEvolution,{'logical','numeric'},{'scalar','binary'});
@@ -89,7 +94,7 @@ controlPedal=interp1(simulation.time,simulation.throttle,controlTime,'linear');
 speed=min(1,max(0,(controlRPM-idleRPM)/max(1,ceilingRPM-idleRPM)));
 coast=.22+.36*sqrt(speed);
 engineTarget=coast+(1-coast).*controlPedal;
-whineTarget=(.16+.84*controlPedal.^.7).*(.35+.65*sqrt(speed));
+whineTarget=(.16+.84*controlPedal.^options.whinePedalExponent).*(.35+.65*sqrt(speed));
 engineLevel=smoothControl(controlTime,engineTarget,.06,.25);
 pedalRate=[0;max(0,diff(controlPedal)./diff(controlTime))];
 transient=smoothControl(controlTime,min(1,pedalRate/4),.03,.25);
@@ -100,16 +105,26 @@ engineLevel=options.engineStrength*engineLevel.* ...
     ratio.^(options.engineRPMExponent*options.rpmSensitivity);
 whineLevel=options.whineStrength*whineLevel.* ...
     ratio.^(options.whineRPMExponent*options.rpmSensitivity);
+if options.whineReferenceGain~=1
+    % The fitted level comes from a hard pull. Blend it out at low pedal.
+    loadWeight=min(1,controlPedal/.6);
+    whineLevel=whineLevel.*(1+(options.whineReferenceGain-1)*loadWeight.^2);
+end
 [downshiftEnvelope,downshiftTimes]=downshiftAccent(controlTime,simulation);
 downshiftGain=1+options.downshiftWhineStrength*downshiftEnvelope;
 whineLevel=whineLevel.*downshiftGain;
 engineGain=interp1(controlTime,engineLevel,t,'linear').*shiftGain.*running;
-whineGain=interp1(controlTime,whineLevel,t,'linear').*shiftGain.*running;
+whineShiftGain=shiftGain;
+if options.whineShiftDepth~=1
+    whineShiftGain=1-options.whineShiftDepth*(1-shiftGain);
+end
+whineGain=interp1(controlTime,whineLevel,t,'linear').*whineShiftGain.*running;
 unassignedTarget=(.30+.70*controlPedal.^.65).*ratio.^options.unassignedRPMExponent;
 unassignedLevel=options.unassignedStrength*smoothControl(controlTime,unassignedTarget,.10,.35);
 textureGain=interp1(controlTime,unassignedLevel,t,'linear').*shiftGain.*running;
 evolutionSummary=struct('used',false,'oscillatorCount',0,'method',"Central-window model", ...
-    'sourceTime',[],'sourcePitch',[]);
+    'sourceTime',[],'sourcePitch',[], ...
+    'whineOrders',struct('stableTracks',0,'recoveredTracks',0,'referenceHz',[]));
 if options.spectralEvolution>0 && isfield(result,'tracks') && ~isempty(result.tracks)
     [evolving,evolutionSummary]=renderEngineEvolution(result,t,rpm,gear,options);
 end
@@ -167,6 +182,14 @@ if options.noiseLevel>0 && isfield(result,'model') && ...
     if ~textureSummary.used,[texture,whineTexture]=modelTexture(result.model,fs,numel(t));end
     stems(:,2)=stems(:,2)+options.noiseLevel*whineGain.*whineTexture;
     stems(:,3)=stems(:,3)+options.noiseLevel*textureGain.*texture;
+end
+if isfield(options,'whineEqualizer')
+    b=options.whineEqualizer(:);
+    validateattributes(b,{'numeric'},{'real','finite','nonempty'});
+    if mod(numel(b),2)~=1,error('The whine equalizer needs an odd number of taps.');end
+    delay=(numel(b)-1)/2;
+    equalized=fftfilt(b,[stems(:,2);zeros(delay,1)]);
+    stems(:,2)=equalized(delay+(1:numel(t)));
 end
 auxiliary=struct;
 if isfield(options,'auxiliarySounds'), auxiliary=options.auxiliarySounds;
