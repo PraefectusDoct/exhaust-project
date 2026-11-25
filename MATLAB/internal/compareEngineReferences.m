@@ -1,12 +1,12 @@
-function report=compareEngineReferences(projectRoot,guides,options)
+function report=compareEngineReferences(audioFolder,guides,options)
 %COMPAREENGINEREFERENCES Same-settings diagnostics, never a classifier label.
 % First Challenger interval only; the second driving clip is not evaluated.
 if nargin<2,guides=[1500 2000];end
 if nargin<3,options=struct;end
-projectRoot=string(projectRoot);
+audioFolder=string(audioFolder);
 names=["Challenger acceleration","Cammed Hellcat idle (~800 RPM)","R/T startup / settled fast idle (~1500 RPM)"];
-files=[fullfile(projectRoot,'MATLAB','sounds.mp3'), ...
-    fullfile(projectRoot,'idle.mp3'),fullfile(projectRoot,'RTidle.wav')];
+files=[fullfile(audioFolder,'sounds.mp3'), ...
+    fullfile(audioFolder,'idle.mp3'),fullfile(audioFolder,'RTidle.wav')];
 fits=cell(3,1);bounds=zeros(3,2);powerShare=zeros(3,3);confidence=zeros(3,1);
 textureFraction=zeros(3,1);families=zeros(3,1);
 for k=1:3

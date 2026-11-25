@@ -6,12 +6,13 @@ function fig = enginePreviewUI
         figure(fig(1));
         return
     end
+    addpath(fullfile(fileparts(mfilename('fullpath')),'internal'));
     fig = uifigure('Name','Engine preview','Tag',tag,'Position',[80 80 1080 730], ...
         'AutoResizeChildren','off');
     outer = uigridlayout(fig,[2 1],'RowHeight',{'1x',28},'Padding',[4 4 4 4]);
     tabs = uitabgroup(outer);
     tabs.Layout.Row=1;
-    footer=uigridlayout(outer,[1 3],'ColumnWidth',{220,'1x',360},'Padding',[0 0 0 0]);
+    footer=uigridlayout(outer,[1 3],'ColumnWidth',{330,'1x',360},'Padding',[0 0 0 0]);
     footer.Layout.Row=2;
     barParent=uipanel(footer,'BorderType','none');
     barParent.Layout.Column=1;
@@ -30,7 +31,7 @@ function fig = enginePreviewUI
     controls.ColumnWidth = {'1x','1x'};
     controls.RowHeight = {24,28,24,28,24,28,24,28,30,26,28,24,100,30,38,40,24,26,28,500};
     controls.Scrollable = 'on';
-    recording = fullfile(fileparts(mfilename('fullpath')),'sounds.mp3');
+    recording = fullfile(engineAudioFolder(),'sounds.mp3');
     durationSeconds = []; % Cached for the active recording.
     fileLabel = uilabel(controls,'Text','Recording');
     fileLabel.Layout.Column = [1 2];
@@ -270,7 +271,7 @@ function fig = enginePreviewUI
                 options.ResidualWhineMax=data.componentGrouping.residualWhineMax;
             end
             tasks.run('referenceComparison',@EngineWorkModel.referenceComparison, ...
-                {fileparts(fileparts(mfilename('fullpath'))),guides,options},onReady,onFailed);
+                {engineAudioFolder(),guides,options},onReady,onFailed);
         catch err
             onFailed(err);
         end

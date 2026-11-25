@@ -1,5 +1,6 @@
 function test_engine_speed
 %TEST_ENGINE_SPEED Speed initialization, creep, audio alignment and continuity.
+addpath(fullfile(fileparts(fileparts(mfilename('fullpath'))),'internal'));
 idle=simulateEngine([0 0;20 0],struct('duration',20));
 assert(idle.vehicleSpeed(1)==0 && all(diff(idle.vehicleSpeed)>=-1e-12));
 assert(abs(idle.vehicleSpeed(end)/.44704-4)<.02);

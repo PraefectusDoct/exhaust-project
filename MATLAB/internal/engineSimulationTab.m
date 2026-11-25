@@ -487,7 +487,7 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
         stopPlayback();
         calibrateButton.Enable='off';
         message.Text='Fitting the first clip in the background...';
-        path=fullfile(fileparts(mfilename('fullpath')),'sounds.mp3');
+        path=fullfile(engineAudioFolder(),'sounds.mp3');
         fitOptions=struct;
         if ~isempty(calibrationReport),fitOptions.initialSettings=calibrationReport.settings;end
         tasks.run('referenceFit',@EngineWorkModel.calibration,{[],path,fitOptions}, ...
@@ -526,7 +526,11 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
     end
 
     function calibrationFailed(err)
-        message.Text=['Reference fitting failed: ' err.message];
+        if strcmp(err.identifier,'EngineTaskView:Cancelled')
+            message.Text=err.message;
+        else
+            message.Text=['Reference fitting failed: ' err.message];
+        end
         calibrateButton.Enable='on';
     end
 
@@ -807,9 +811,9 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
         if strcmp(preset.Value,'Challenger reference') && ~isempty(calibrationReport) && presetRelease
             sourceModel=calibrationReport.fittedResult;
         end
-        projectRoot=fileparts(fileparts(mfilename('fullpath')));
+        audioFolder=engineAudioFolder();
         tasks.run('simulation',@EngineWorkModel.generation, ...
-            {sourceModel,points,getOptions(),projectRoot,auxiliaryCache}, ...
+            {sourceModel,points,getOptions(),audioFolder,auxiliaryCache}, ...
             @generationReady,@generationFailed);
     end
 
@@ -916,7 +920,11 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
 
     function generationFailed(err)
         samples=[];playButton.Enable='off';build.Enable='on';
-        message.Text=['Simulation could not be generated: ' err.message];
+        if strcmp(err.identifier,'EngineTaskView:Cancelled')
+            message.Text=err.message;
+        else
+            message.Text=['Simulation could not be generated: ' err.message];
+        end
         drawGauge(0);
     end
 

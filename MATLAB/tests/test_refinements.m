@@ -2,8 +2,9 @@ function report=test_refinements(fitReport,comparison)
 %TEST_REFINEMENTS Exercise fitting, source evidence and throttle transients.
 % test_refinements computes its own first-clip fit and reference comparisons.
 % Supply existing reports to verify an already-computed run without refitting.
-folder=fileparts(mfilename('fullpath'));
-if nargin<2,comparison=compareEngineReferences(fileparts(folder));end
+addpath(fullfile(fileparts(fileparts(mfilename('fullpath'))),'internal'));
+folder=engineAudioFolder();
+if nargin<2,comparison=compareEngineReferences(folder);end
 if nargin<1,fitReport=calibrateEngineReference(comparison.results{1},fullfile(folder,'sounds.mp3'));end
 assert(fitReport.bestScore<=fitReport.baselineScore);
 assert(all(diff(fitReport.history.bestSoFar)<=0));

@@ -1,5 +1,6 @@
 function test_engine_mechanism
 %TEST_ENGINE_MECHANISM Check slider-crank constraints without audio or a UI.
+addpath(fullfile(fileparts(fileparts(mfilename('fullpath'))),'internal'));
 travel=zeros(8,49);
 for k=1:49
     angle=2*pi*(k-1)/48;state=engineMechanismState(angle,.5);

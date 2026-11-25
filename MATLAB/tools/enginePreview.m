@@ -1,6 +1,6 @@
 % Compare the first Challenger recording with its reconstruction.
-folder = fileparts(mfilename('fullpath'));
-recording = fullfile(folder,'sounds.mp3');
+addpath(fullfile(fileparts(fileparts(mfilename('fullpath'))),'internal'));
+recording = fullfile(engineAudioFolder(),'sounds.mp3');
 sectionSeconds = [0 3.2];        % First Challenger reference only
 frameMs = 65;                    % Analysis window in milliseconds (0 = one steady fit)
 maxTones = 48;                   % Initial single-band fallback budget

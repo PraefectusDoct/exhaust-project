@@ -5,7 +5,7 @@ function styleEngineButtons(fig)
     for index = 1:numel(buttons)
         button = buttons(index);
         action = lower(string(button.Text) + " " + string(button.Tag));
-        if contains(action,"stop")
+        if contains(action,"stop") || button.Tag=="EngineCancelCalculation"
             color = [.55 .16 .18];
         elseif contains(action,"delete") || contains(action,"remove")
             color = [.55 .25 .08];

@@ -14,7 +14,7 @@ classdef EngineWorkModel
             sendProgress(struct('Message','Reconstruction ready','Fraction',1));
         end
 
-        function output = generation(result,points,timelineOptions,projectRoot,varargin)
+        function output = generation(result,points,timelineOptions,audioFolder,varargin)
             if isscalar(varargin)
                 auxiliary = [];
                 sendProgress = varargin{1};
@@ -25,10 +25,10 @@ classdef EngineWorkModel
             report = @(message,fraction)sendProgress(struct( ...
                 'Message',char(message),'Fraction',fraction));
             report('Preparing reconstructed startup and idle sounds...',.05);
-            if EngineWorkModel.validAuxiliary(auxiliary,projectRoot)
+            if EngineWorkModel.validAuxiliary(auxiliary,audioFolder)
                 report('Using cached startup and idle reconstructions...',.4);
             else
-                auxiliary = buildAuxiliarySounds(projectRoot, ...
+                auxiliary = buildAuxiliarySounds(audioFolder, ...
                     struct('progressFcn',@(message,fraction)report(message,.05+.35*fraction)));
             end
             report('Calculating RPM and gear changes...',.45);
@@ -57,13 +57,13 @@ classdef EngineWorkModel
             sendProgress(struct('Message','Candidate groups ready','Fraction',1));
         end
 
-        function report = referenceComparison(projectRoot,guides,options,sendProgress)
+        function report = referenceComparison(audioFolder,guides,options,sendProgress)
             options.progressFcn=@(message,fraction)sendProgress(struct('Message',message,'Fraction',fraction));
-            report=compareEngineReferences(projectRoot,guides,options);
+            report=compareEngineReferences(audioFolder,guides,options);
         end
     end
     methods (Static,Access=private)
-        function valid = validAuxiliary(auxiliary,projectRoot)
+        function valid = validAuxiliary(auxiliary,audioFolder)
             valid = false;
             if ~isstruct(auxiliary), return; end
             roles = {'startup','idle'};
@@ -73,7 +73,7 @@ classdef EngineWorkModel
                 source = auxiliary.(roles{index});
                 required = {'audio','Fs','filePath','modificationStamp','sourceBytes','reconstructed'};
                 if ~isstruct(source) || ~all(isfield(source,required)), return; end
-                path = fullfile(projectRoot,files{index});
+                path = fullfile(audioFolder,files{index});
                 listing = dir(path);
                 if isempty(listing) || ~strcmpi(char(source.filePath),char(path)) || ...
                         source.modificationStamp~=listing.datenum || ...

@@ -1,5 +1,6 @@
 clc;
 clear;
+addpath(fullfile(fileparts(fileparts(mfilename('fullpath'))),'internal'));
 
 % Run these checks after changing reconstruction or simulation code.
 fs = 24000;
@@ -103,7 +104,7 @@ edgeShift = simulateEngine([0 1;.1 1],struct('duration',.1,'initialRPM',6250,'pr
 edgeIndex = find(edgeShift.time>.1,1);
 assert(abs(edgeShift.shiftGain(edgeIndex)-edgeShift.shiftGain(edgeIndex-1))<.2);
 
-folder = fileparts(mfilename('fullpath'));
+folder = engineAudioFolder();
 [realFit,section] = runEnginePreview(fullfile(folder,'sounds.mp3'), ...
     [0 3.2],48,-55,[30 20000],[0 1 1;3.2 1 1],65);
 assert(numel(realFit.reference)==numel(realFit.reconstruction));
@@ -159,8 +160,8 @@ fprintf('Recording spectral similarity %.3f, waveform fit %.2f dB.\n', ...
     realFit.spectralSimilarity,realFit.fitSNRdB);
 
 % Auxiliary recordings are reconstructed and cached; zero-pedal starts prepend.
-auxiliary=buildAuxiliarySounds(fileparts(folder));
-cachedAuxiliary=buildAuxiliarySounds(fileparts(folder));
+auxiliary=buildAuxiliarySounds(folder);
+cachedAuxiliary=buildAuxiliarySounds(folder);
 assert(cachedAuxiliary.startup.cacheHit && cachedAuxiliary.idle.cacheHit);
 assert(auxiliary.startup.reconstructed && auxiliary.idle.reconstructed);
 idleTimeline=simulateEngine([0 0;8 0],struct('duration',8));
@@ -314,7 +315,7 @@ mappedStatic=renderEngineSimulation(mappingFit,mappingDrive,mappingOptions);
 mappingOptions.referenceRPM=5000;
 alternateStatic=renderEngineSimulation(mappingFit,mappingDrive,mappingOptions);
 assert(norm(mappedStatic-alternateStatic)/norm(mappedStatic)<1e-8);
-assert(strlength(engineRecordingPath(fullfile(fileparts(folder),'RTidle.wav')))>0);
+assert(strlength(engineRecordingPath(fullfile(folder,'RTidle.wav')))>0);
 % A neutral constant-RPM source retains its original spectral frequency.
 neutralFit=mappingFit;neutralFit.tracks.Hz(:)=120;
 neutralDrive=mappingDrive;neutralDrive.rpm(:)=800;
@@ -322,9 +323,9 @@ neutralAudio=renderEngineSimulation(neutralFit,neutralDrive, ...
     struct('referenceRPM',800,'noiseLevel',0,'engineRPMExponent',0));
 [neutralPower,neutralHz]=periodogram(neutralAudio,[],[],8000);
 [~,peak]=max(neutralPower);assert(abs(neutralHz(peak)-120)<2);
-root=fileparts(folder);
-rtReference=engineSourceReference(fullfile(root,'RTidle.wav'),[2 5.2]);
-camReference=engineSourceReference(fullfile(root,'idle.mp3'),[2 5.2]);
+audioFolder=folder;
+rtReference=engineSourceReference(fullfile(audioFolder,'RTidle.wav'),[2 5.2]);
+camReference=engineSourceReference(fullfile(audioFolder,'idle.mp3'),[2 5.2]);
 roadReference=engineSourceReference(fullfile(folder,'sounds.mp3'),[3.2 5.3]);
 assert(rtReference.referenceRPM==1500 && rtReference.anchorPosition=="end");
 assert(camReference.referenceRPM==800 && all(camReference.sourceRPMValues==800));

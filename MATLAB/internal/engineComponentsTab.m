@@ -131,7 +131,11 @@ function api = engineComponentsTab(parent,getResult,reclassify,stopOthers,compar
     end
     function comparisonFailed(err)
         compareButton.Enable='on';
-        status.Text=['Evidence comparison failed: ' err.message];
+        if strcmp(err.identifier,'EngineTaskView:Cancelled')
+            status.Text=err.message;
+        else
+            status.Text=['Evidence comparison failed: ' err.message];
+        end
     end
     function listen(varargin)
         try

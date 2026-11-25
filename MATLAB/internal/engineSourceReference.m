@@ -6,9 +6,9 @@ settings=engineRPMDefaults;
 reference=struct('known',false,'referenceRPM',NaN,'anchorPosition',"middle", ...
     'sourceRPMTime',[],'sourceRPMValues',[],'sourceGearTime',[],'sourceGearValues',[], ...
     'note',"Uncalibrated source. Set Source RPM anchor manually; the default is not a measurement.");
-projectRoot=fileparts(fileparts(mfilename('fullpath')));
+audioFolder=engineAudioFolder();
 path=replace(lower(string(path)),"\","/");
-isFile=@(name)strcmp(path,replace(lower(string(fullfile(projectRoot,name))),"\","/"));
+isFile=@(name)strcmp(path,replace(lower(string(fullfile(audioFolder,name))),"\","/"));
 duration=diff(bounds);
 if isFile('idle.mp3')
     reference.known=true;reference.referenceRPM=settings.cammedIdleRPM;
@@ -23,7 +23,7 @@ elseif isFile('RTidle.wav')
     else
         reference.note="R/T startup: selection ends before the assumed settled region. Select a later tail to anchor near 1500 RPM, or set a manual RPM anchor.";
     end
-elseif isFile(fullfile('MATLAB','sounds.mp3')) && bounds(2)<=settings.firstPullDuration+.002
+elseif isFile('sounds.mp3') && bounds(2)<=settings.firstPullDuration+.002
     profile=simulateEngine('Challenger reference',struct('duration',settings.firstPullDuration, ...
         'initialRPM',settings.firstPullInitialRPM,'initialGear',1,'presetRelease',false, ...
         'referenceShiftTimes',settings.firstPullShiftTimes));
@@ -35,9 +35,9 @@ elseif isFile(fullfile('MATLAB','sounds.mp3')) && bounds(2)<=settings.firstPullD
     reference.sourceGearValues=interp1(profile.time,profile.gear,clock,'previous');
     reference.referenceRPM=interp1(clock,reference.sourceRPMValues,mean(bounds));
     reference.note="First pull: starts near 1500 RPM in first gear; four estimated shifts, last partly cut off. Uses an illustrative RPM trajectory, not measured telemetry.";
-elseif isFile(fullfile('MATLAB','sounds.mp3')) && bounds(1)>=settings.firstPullDuration-.002
+elseif isFile('sounds.mp3') && bounds(1)>=settings.firstPullDuration-.002
     reference.note="Low-priority second clip: reported 60 to 80–90 mph after steady highway cruising, no audible shifts within the edit. A high cruising gear is plausible, but a pre-clip downshift is unknown. No automatic RPM/gear is assigned; use the road-speed hypotheses only as context.";
-elseif isFile(fullfile('MATLAB','sounds.mp3'))
+elseif isFile('sounds.mp3')
     reference.note="Selection crosses the two sounds.mp3 recordings. Select one clip before calibrating RPM; the cut is not an engine-speed change.";
 end
 end
