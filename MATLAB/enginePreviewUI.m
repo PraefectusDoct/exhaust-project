@@ -147,12 +147,13 @@ function fig = enginePreviewUI
     componentUI = engineComponentsTab(componentTab,@getResult,@reclassify,@stopAll,@compareReferences);
     diagnosticsOwners={struct('diagnosticsHost',comparisonDiagnostics,'diagnosticsPanel',comparisonDiagnosticsPanel,'diagnosticsGrid',controls,'diagnosticsRow',20), ...
         simulationUI,componentUI};
-    [firstSpectrum,firstGauge,firstSpeed]=initializeDiagnostics(comparisonDiagnostics,true);
+    [firstSpectrum,firstGauge,firstSpeed,firstFuel,firstPosition]=initializeDiagnostics(comparisonDiagnostics,true);
     [simulationSpectrum,~]=initializeDiagnostics(simulationUI.diagnosticsHost,false);
-    [candidateSpectrum,candidateGauge,candidateSpeed]=initializeDiagnostics(componentUI.diagnosticsHost,true);
+    [candidateSpectrum,candidateGauge,candidateSpeed,candidateFuel,candidatePosition]=initializeDiagnostics(componentUI.diagnosticsHost,true);
     spectrum=EngineLiveSpectrumGroup({firstSpectrum,simulationSpectrum,candidateSpectrum});
     setappdata(fig,'EngineLiveSpectrum',spectrum);
-    simulationUI.setGaugeMirrors([firstGauge candidateGauge],[firstSpeed candidateSpeed]);
+    simulationUI.setGaugeMirrors([firstGauge candidateGauge],[firstSpeed candidateSpeed], ...
+        [firstFuel candidateFuel],[firstPosition candidatePosition]);
     sizingDiagnostics=false;
     for ownerNumber=1:numel(diagnosticsOwners)
         diagnosticsOwners{ownerNumber}.diagnosticsPanel.SizeChangedFcn=@settledLayout;
@@ -162,18 +163,20 @@ function fig = enginePreviewUI
     fig.CloseRequestFcn = @closeWindow;
     refresh();
 
-    function [liveSpectrum,gauge,speedGauge]=initializeDiagnostics(host,makeGauge)
+    function [liveSpectrum,gauge,speedGauge,fuelGauge,positionGauge]=initializeDiagnostics(host,makeGauge)
         host.RowHeight={140,300,30};host.RowSpacing=6;
         spectrumPanel=uipanel(host,'BorderType','none');spectrumPanel.Layout.Row=1;
         liveSpectrum=EngineLiveSpectrum(spectrumPanel);
         if makeGauge
-            [gauge,speedGauge]=createEngineGaugeCluster(host);
+            [gauge,speedGauge,fuelGauge,positionGauge]=createEngineGaugeCluster(host);
         else
             gauge=simulationUI.gaugeAxes;
             speedGauge=simulationUI.speedGaugeAxes;
+            fuelGauge=simulationUI.fuelGaugeAxes;
+            positionGauge=simulationUI.positionGaugeAxes;
         end
         if makeGauge
-            disclaimer=uilabel(host,'Text','RPM / MPH reflect Throttle simulation only; speed is estimated.', ...
+            disclaimer=uilabel(host,'Text','Gauges follow Throttle simulation.', ...
                 'WordWrap','on','HorizontalAlignment','center','FontSize',10);
             disclaimer.Layout.Row=3;
         end
@@ -203,14 +206,20 @@ function fig = enginePreviewUI
                 height=(width-4)/2;
                 if ~isempty(cluster)
                     rpm=findall(cluster,'Tag','RPMGauge');speed=findall(cluster,'Tag','SpeedGauge');
+                    fuel=findall(cluster,'Tag','FuelGauge');
+                    positionGauge=findall(cluster,'Tag','PositionGauge');
                     if width<480
-                        cluster.RowHeight={'1x','1x'};
+                        cluster.RowHeight={'1x','1x',82,100};
                         rpm.Layout.Row=1;rpm.Layout.Column=1;speed.Layout.Row=2;speed.Layout.Column=1;
-                        cluster.ColumnWidth={'1x'};height=2*width+4;
+                        fuel.Layout.Row=3;fuel.Layout.Column=1;
+                        positionGauge.Layout.Row=4;positionGauge.Layout.Column=1;
+                        cluster.ColumnWidth={'1x'};height=2*width+12+82+100;
                     else
                         cluster.ColumnWidth={'1x','1x'};
                         rpm.Layout.Row=1;rpm.Layout.Column=1;speed.Layout.Row=1;speed.Layout.Column=2;
-                        cluster.RowHeight={'1x'};
+                        fuel.Layout.Row=2;fuel.Layout.Column=[1 2];
+                        positionGauge.Layout.Row=3;positionGauge.Layout.Column=[1 2];
+                        cluster.RowHeight={'1x',82,100};height=height+8+82+100;
                     end
                 end
                 rows={140,height,30};

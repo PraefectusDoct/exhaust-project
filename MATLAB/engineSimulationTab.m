@@ -3,9 +3,9 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
     if nargin<4, requestReview = []; end
     rpmDefaults=engineRPMDefaults;
     layout = uigridlayout(parent,[2 2],'ColumnWidth',{'3x','7x'},'RowHeight',{'1x',78});
-    sidebar = uigridlayout(layout,[3 1],'RowHeight',{1400,146,500},'Scrollable','on');
-    settings = uigridlayout(sidebar,[32 2],'RowHeight', ...
-        {24,28,24,200,28,24,28,28,24,28,24,28,24,28,24,28,24,28,24,28,24,28,28,28,24,28,24,28,30,28,100,28});
+    sidebar = uigridlayout(layout,[3 1],'RowHeight',{1460,146,500},'Scrollable','on');
+    settings = uigridlayout(sidebar,[33 2],'RowHeight', ...
+        {24,28,24,200,28,24,28,28,24,28,24,28,24,28,24,28,24,28,24,28,24,28,28,28,24,28,24,28,30,28,100,28,28});
     settings.Scrollable = 'off';
     settings.ColumnWidth = {'1x','1x'};
     labelAt('Preset',1,1);
@@ -86,6 +86,11 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
     sourceDetails=uibutton(settings,'Text','RPM reference details / road-speed hypotheses', ...
         'Tag','SourceRPMDetails','ButtonPushedFcn',@showSourceDetails);
     sourceDetails.Layout.Row=32;sourceDetails.Layout.Column=[1 2];
+    labelAt('Starting fuel (US gal)',33,1);
+    startingFuel=field(rpmDefaults.fuelTankGallons,[0 rpmDefaults.fuelTankGallons]);
+    startingFuel.Tag='StartingFuelGallons';
+    startingFuel.Layout.Row=33;startingFuel.Layout.Column=2;
+    startingFuel.ValueChangedFcn=@updateFuel;
     labelAt('First-clip reference fit',19,2);
     calibrateButton=uibutton(settings,'Text','Fit first-clip balance', ...
         'ButtonPushedFcn',@calibrateReference,'Tag','CalibrateReference');
@@ -159,10 +164,14 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
     engineControls.Layout.Row=2;engineControls.Layout.Column=2;
     engineView=EngineMechanismView(enginePanel,intakePanel,engineControls);
     if nargin<6 || isempty(gaugeAxes)
-        [gaugeAxes,speedGaugeAxes]=createEngineGaugeCluster(diagnosticsHost);
+        [gaugeAxes,speedGaugeAxes,fuelGaugeAxes,positionGaugeAxes]=createEngineGaugeCluster(diagnosticsHost);
     else
         speedGaugeAxes=uiaxes(gaugeAxes.Parent,'Tag','SpeedGauge');
         speedGaugeAxes.Layout.Row=gaugeAxes.Layout.Row;speedGaugeAxes.Layout.Column=2;
+        fuelGaugeAxes=uiaxes(gaugeAxes.Parent,'Tag','FuelGauge');
+        fuelGaugeAxes.Layout.Row=gaugeAxes.Layout.Row+1;fuelGaugeAxes.Layout.Column=[1 2];
+        positionGaugeAxes=uiaxes(gaugeAxes.Parent,'Tag','PositionGauge');
+        positionGaugeAxes.Layout.Row=gaugeAxes.Layout.Row+2;positionGaugeAxes.Layout.Column=[1 2];
     end
     throttleAxes.Tag = 'ThrottlePlot'; rpmAxes.Tag = 'RPMTimeline'; gaugeAxes.Tag = 'RPMGauge';
     bottom = uigridlayout(layout,[2 2],'ColumnWidth',{210,'1x'},'RowHeight',{32,38});
@@ -201,6 +210,11 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
     startupEndLabel = [];
     gaugeMirrors=gobjects(0);
     speedMirrors=gobjects(0);
+    fuelMirrors=gobjects(0);
+    positionMirrors=gobjects(0);
+    distanceMiles=[];
+    roadLengthMiles=50/5280;
+    fuelPreview=[];
     speedPreviewTime=[];speedPreviewMPH=[];speedGaugeLimit=120;
     topics = {
         preset,'Preset','Startup plays the reconstructed cranking sound before idle. Idle holds released throttle. Challenger reference starts at 1500 RPM and follows four upshifts. Other named presets append pedal release and downshifts to idle, without shutdown. Editing a throttle point makes a custom scenario.'
@@ -244,6 +258,9 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
         rpmAxes,'RPM timeline','Displays simulated RPM, including ratio-dependent drops during gear changes. Click a time to inspect the gauge.'
         gaugeAxes,'RPM gauge','The needle shows simulated RPM and the center number shows gear. Values reflect the simple simulation, not a vehicle measurement.'
         speedGaugeAxes,'Estimated MPH','Estimated road speed from the continuous vehicle state. Startup stays stationary, then automatic Drive creep is assumed without brakes. Non-startup scenarios initialize speed from RPM, gear and the shared axle/tire settings. Not measured telemetry.'
+        startingFuel,'Starting fuel','Fuel at the start of each preview, up to 18.5 US gallons. Change it to try running out within a shorter preview. Fuel estimates update without regenerating audio.'
+        fuelGaugeAxes,'Estimated fuel','Shows fuel remaining, trip MPG and the estimated empty time. Uses a simple fuel curve between light cruise and full power, with road speed estimated on a level dry strip.'
+        positionGaugeAxes,'Predicted distance','Distance along the strip from the start of the preview. It accumulates from predicted MPH, including zero movement during startup. The road scale stays fixed for each generated preview.'
     };
     helpMenu.Items = [{'Control help…'};topics(:,2)];
     for i = 1:size(topics,1)
@@ -263,7 +280,8 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
         'align',@alignTimeViews, ...
         'applyCalibration',@calibrationReady,'getCalibration',@getCalibration, ...
         'snapshot',@snapshot,'restore',@restore,'diagnosticsHost',diagnosticsHost,'diagnosticsPanel',diagnosticsPanel, ...
-        'diagnosticsGrid',sidebar,'diagnosticsRow',3,'gaugeAxes',gaugeAxes,'speedGaugeAxes',speedGaugeAxes, ...
+        'diagnosticsGrid',sidebar,'diagnosticsRow',3,'gaugeAxes',gaugeAxes,'speedGaugeAxes',speedGaugeAxes,'fuelGaugeAxes',fuelGaugeAxes, ...
+        'positionGaugeAxes',positionGaugeAxes, ...
         'setGaugeMirrors',@setGaugeMirrors,'mechanismView',engineView,'refreshInstruments',@refreshInstruments);
     redrawPoints();
     setReviewed(false);
@@ -335,6 +353,8 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
         startupGaugeTime = []; startupGaugeRPM = [];
         cla(rpmAxes,'reset');rpmAxes.Tag='RPMTimeline';
         speedPreviewTime=[];speedPreviewMPH=[];speedGaugeLimit=120;
+        fuelPreview=[];
+        distanceMiles=[];roadLengthMiles=50/5280;
         title(rpmAxes,'RPM is calculated after source review');
         xlabel(rpmAxes,'Time (s)'); ylabel(rpmAxes,'Simulated RPM');
         drawGauge(0);
@@ -386,7 +406,7 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
             'calibrationReport',calibrationReport);
         fields={preset,duration,referenceRPM,idle,shift,ceiling,gears,initialGear,initialRPM, ...
             volume,engineStrength,whineStrength,rpmSensitivity,transientWhine,spectralEvolution,soundComponent,resetOnStop, ...
-            includeUnassigned,downshiftWhine,textureEvolution,unassignedStrength,unassignedPitch,unassignedRPM,autoGenerate,useSourceAnchors};
+            includeUnassigned,downshiftWhine,textureEvolution,unassignedStrength,unassignedPitch,unassignedRPM,autoGenerate,useSourceAnchors,startingFuel};
         state.values=cellfun(@(field)field.Value,fields,'UniformOutput',false);
     end
 
@@ -394,7 +414,7 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
         stopPlayback();
         fields={preset,duration,referenceRPM,idle,shift,ceiling,gears,initialGear,initialRPM, ...
             volume,engineStrength,whineStrength,rpmSensitivity,transientWhine,spectralEvolution,soundComponent,resetOnStop, ...
-            includeUnassigned,downshiftWhine,textureEvolution,unassignedStrength,unassignedPitch,unassignedRPM,autoGenerate,useSourceAnchors};
+            includeUnassigned,downshiftWhine,textureEvolution,unassignedStrength,unassignedPitch,unassignedRPM,autoGenerate,useSourceAnchors,startingFuel};
         if ~isstruct(state) || ~isfield(state,'points')
             error('The saved throttle editor state is incompatible with this version.');
         end
@@ -853,6 +873,12 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
             end
             engineView.setTimeline(engineClock,engineRPM);
             [speedPreviewTime,speedPreviewMPH]=engineSpeedTimeline(timeline,audioTimelineOffset);
+            distanceMiles=cumtrapz(speedPreviewTime,speedPreviewMPH)/3600;
+            % Round up to a readable scale and keep it fixed while seeking.
+            feet=max(50,distanceMiles(end)*5280);
+            increment=10^floor(log10(feet))/2;
+            roadLengthMiles=ceil(feet/increment)*increment/5280;
+            fuelPreview=engineFuelTimeline(timeline,audioTimelineOffset,startingFuel.Value);
             speedGaugeLimit=max(120,20*ceil(max(speedPreviewMPH)/20));
             yyaxis(rpmAxes,'right');
             plot(rpmAxes,speedPreviewTime,speedPreviewMPH,'Color',[.2 .75 .45], ...
@@ -947,11 +973,20 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
     function setGaugeMirrors(handles,varargin)
         gaugeMirrors=handles(:);
         if ~isempty(varargin),speedMirrors=varargin{1}(:);end
+        if numel(varargin)>1,fuelMirrors=varargin{2}(:);end
+        if numel(varargin)>2,positionMirrors=varargin{3}(:);end
         drawGauge(scrub.Value);
     end
 
     function refreshInstruments()
         drawGauge(scrub.Value,true);
+    end
+
+    function updateFuel(varargin)
+        if ~isempty(timeline) && ~isempty(speedPreviewTime)
+            fuelPreview=engineFuelTimeline(timeline,audioTimelineOffset,startingFuel.Value);
+        end
+        refreshInstruments();
     end
 
     function drawGauge(time,varargin)
@@ -982,11 +1017,36 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
             if isgraphics(handle),drawEngineGauge(handle,rpm,gear,limit,caption);end
         end
         mph=0;
+        positionMiles=0;
         if numel(speedPreviewTime)>1
             query=max(speedPreviewTime(1),min(speedPreviewTime(end),time));
             mph=interp1(speedPreviewTime,speedPreviewMPH,query,'linear');
+            if ~isempty(distanceMiles)
+                positionMiles=interp1(speedPreviewTime,distanceMiles,query,'linear');
+            end
         end
         drawEngineSpeedGauge([speedGaugeAxes;speedMirrors],mph,speedGaugeLimit);
+        drawEnginePositionGauge([positionGaugeAxes;positionMirrors],positionMiles,roadLengthMiles);
+        gallons=startingFuel.Value;
+        detail='Trip MPG appears after generation';
+        if ~isempty(fuelPreview)
+            fuelTime=fuelPreview.time;
+            cursor=min(max(time,fuelTime(1)),fuelTime(end));
+            values=interp1(fuelTime,[fuelPreview.used fuelPreview.miles fuelPreview.gph],cursor);
+            gallons=max(0,startingFuel.Value-values(1));
+            detail=sprintf('%.1f gal/h',values(3));
+            if values(1)>0 && values(2)>0
+                detail=sprintf('%.1f trip MPG',values(2)/values(1));
+            end
+            if isfinite(fuelPreview.emptyTime)
+                if cursor>=fuelPreview.emptyTime
+                    detail=sprintf('Tank empty at %.1f s',fuelPreview.emptyTime);
+                else
+                    detail=sprintf('%s  |  Empty at %.1f s',detail,fuelPreview.emptyTime);
+                end
+            end
+        end
+        drawEngineFuelGauge([fuelGaugeAxes;fuelMirrors],gallons,rpmDefaults.fuelTankGallons,detail);
         if isempty(varargin),engineView.seek(time,rpm,pedal);end
     end
 

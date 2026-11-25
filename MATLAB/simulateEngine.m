@@ -3,6 +3,8 @@ function simulation = simulateEngine(controlPoints,options)
 % controlPoints is [seconds throttle] with throttle between zero and one.
 % A preset name can be Slow acceleration, Flooring, or Up and down.
 % This model provides editable sound controls, not calibrated vehicle dynamics.
+% Road load assumes a level, dry strip with ideal traction. Grip and wheel
+% slip are not modeled. The same road load applies during the coast.
 % duration covers the editable drive. Named presets append pedal release and
 % a coast through the lower gears to running idle; custom input ends as drawn.
     if nargin < 2, options = struct; end
