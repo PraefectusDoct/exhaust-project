@@ -19,5 +19,16 @@ assert(abs(coast.vehicleSpeed(end)/.44704-4)<.1);
 assert(max(abs(diff(coast.vehicleSpeed)))<.25);
 stopped=simulateEngine([0 0;5 0],struct('duration',5,'creepSpeedMPH',0));
 assert(all(stopped.vehicleSpeed==0));
-fprintf('MPH checks passed: stationary startup, smooth creep, gear/RPM initial speed and continuous coasting.\n');
+pull=simulateEngine([0 1;120 1],struct('duration',120));
+shiftSamples=interp1(pull.time,(1:numel(pull.time))',pull.shiftEvents.StartTime,'nearest');
+assert(isequal(pull.shiftEvents.ToGear,(2:7)'));
+assert(all(abs(pull.rpm(shiftSamples)-settings.automaticShiftRPM)<150));
+assert(max(pull.rpm)<settings.hellcatMaxRPM);
+assert(abs(pull.vehicleSpeed(end)/.44704-199)<1 && pull.gear(end)==7);
+assert(max(abs(diff(pull.vehicleSpeed)))<.25);
+kickdown=simulateEngine([0 .07;.4 .07;.6 1;2 1], ...
+    struct('duration',2,'initialGear',8,'initialRPM',1400));
+assert(kickdown.shiftEvents.FromGear(1)==8 && kickdown.shiftEvents.ToGear(1)==3);
+assert(max(kickdown.rpm)<settings.hellcatMaxRPM);
+fprintf('MPH checks passed: startup, creep, coasting, full-load upshifts, speed equilibrium and kickdown.\n');
 end

@@ -1,5 +1,10 @@
 function fig = enginePreviewUI
 % Open the comparison window, or bring the existing window forward.
+    if isempty(which('hann'))
+        error('EnginePreview:MissingSignalProcessingToolbox', ...
+            ['Engine Preview requires Signal Processing Toolbox. MATLAB cannot find hann. ' ...
+             'Install the toolbox for this MATLAB release, or check the MATLAB path if it is already installed.']);
+    end
     tag = 'ExhaustProjectEnginePreview';
     fig = findall(groot,'Type','figure','Tag',tag);
     if ~isempty(fig)

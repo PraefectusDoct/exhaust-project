@@ -70,7 +70,7 @@ function specData = spectrogramAnalyzer(fileName, noiseFloorDb, t1Start, t1End, 
     windowLength = 2048;
     overlapLength = round(0.75 * windowLength);
     nfft = 4096;
-    window = hann(windowLength, "periodic");
+    window = hann(windowLength, 'periodic');
 
     if showPlots
         fig = figure("Name", "Spectrogram Analyzer", "NumberTitle", "off");
@@ -212,7 +212,7 @@ function specData = spectrogramAnalyzer(fileName, noiseFloorDb, t1Start, t1End, 
     function specOut = plotSpectrogramPanel(axSpec, audioIn, FsIn, timeOffset, noiseFloor, windowIn, overlapIn, nfftIn, titleText)
 
         if numel(audioIn) < length(windowIn)
-            windowIn = hann(numel(audioIn),"periodic");
+            windowIn = hann(numel(audioIn),'periodic');
             overlapIn = floor(0.75*numel(audioIn));
         end
         [S, F, Tlocal, P] = spectrogram(audioIn, windowIn, overlapIn, nfftIn, FsIn);

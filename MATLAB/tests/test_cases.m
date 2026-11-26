@@ -66,7 +66,8 @@ end
 extended = simulateEngine([0 1;3 1],struct('duration',3, ...
     'initialRPM',10000,'maxRPM',11000,'shiftRPM',10500,'initialGear',10,'gearCount',10));
 assert(any(extended.rpm>=10000) && all(extended.gear==10));
-assert(contains(extended.warning,'6500') && contains(extended.warning,'eight'));
+rpmDefaults=engineRPMDefaults;
+assert(contains(extended.warning,num2str(rpmDefaults.hellcatMaxRPM)) && contains(extended.warning,'eight'));
 
 % Gentle driving shifts early; custom coasting downshifts inside the authored
 % duration, with continuous speed and no hidden brake application.

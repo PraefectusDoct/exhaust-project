@@ -34,8 +34,9 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
     labelAt('Source RPM anchor',9,1); labelAt('Simulated idle RPM',9,2);
     referenceRPM = field(rpmDefaults.manualReferenceRPM,[1 Inf]); idle = field(rpmDefaults.runningIdleRPM,[1 Inf]);
     referenceRPM.Tag = 'ReferenceRPM'; idle.Tag = 'IdleRPM';
-    labelAt('Shift RPM',11,1); labelAt('RPM ceiling',11,2);
-    shift = field(6200,[1 Inf]); ceiling = field(6500,[1 Inf]);
+    labelAt('Full-load shift RPM',11,1); labelAt('RPM ceiling',11,2);
+    shift = field(rpmDefaults.automaticShiftRPM,[1 Inf]);
+    ceiling = field(rpmDefaults.hellcatMaxRPM,[1 Inf]);
     shift.Tag = 'ShiftRPM'; ceiling.Tag = 'MaxRPM';
     labelAt('Number of gears',13,1); labelAt('Starting gear',13,2);
     gears = field(8,[1 Inf]); initialGear = field(1,[1 Inf]);
@@ -231,8 +232,8 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
         useSourceAnchors,'Recording RPM anchors','Use the supplied recording references: cammed idle about 800 RPM, settled R/T startup about 1500 RPM, or the first-pull four-shift trajectory. Other sources require a manual anchor. These references do not determine engine/whine classification.'
         sourceDetails,'RPM reference details','Explain the supplied recording anchors and list same-gear RPM hypotheses at 60, 80 and 90 mph. Gear and true RPM of the second sounds.mp3 clip remain unknown.'
         idle,'Idle RPM','Minimum simulated engine speed while the throttle is released.'
-        shift,'Shift RPM','Engine speed that triggers an automatic upshift when another gear is available.'
-        ceiling,'RPM ceiling','Highest simulated RPM. Values above 6500 are allowed and show a warning.'
+        shift,'Full-load shift RPM','Target for hard-throttle upshifts. Gentle driving shifts earlier, and the controller leaves room below the RPM ceiling.'
+        ceiling,'RPM ceiling','The standard Hellcat ceiling is 6200 RPM. Higher custom values are allowed and show an extrapolation warning if reached.'
         gears,'Number of gears','Maximum available gear. Eight is the automatic Hellcat reference. Higher counts are allowed with a warning.'
         initialRPM,'Starting RPM','Engine RPM at the first instant of the scenario. Extended values are allowed up to your RPM ceiling.'
         initialGear,'Starting gear','Gear at the first instant of the scenario. Set 10 with at least ten available gears to inspect an extended scenario.'
@@ -399,6 +400,16 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
             'textureEvolution',textureEvolution.Value,'unassignedStrength',unassignedStrength.Value, ...
             'unassignedPitchSensitivity',unassignedPitch.Value,'unassignedRPMExponent',unassignedRPM.Value, ...
             'useSourceCalibration',useSourceAnchors.Value);
+        % Keep the edited first-pull comparison aligned with its existing
+        % source RPM reference when the normal driving controls are defaults.
+        if strcmp(current.preset,'Challenger reference') && presetRelease
+            if current.shiftRPM==rpmDefaults.automaticShiftRPM
+                current.shiftRPM=rpmDefaults.firstPullShiftRPM;
+            end
+            if current.maxRPM==rpmDefaults.hellcatMaxRPM
+                current.maxRPM=rpmDefaults.firstPullMaxRPM;
+            end
+        end
         options=mergeSettings(options,current);
         if useWhineFit.Value && matchesWhineSource(simulationSource(),appliedWhineReport)
             options=mergeSettings(options,appliedWhineReport.settings);
@@ -1070,7 +1081,7 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
                     max(timeline.time(1),min(timeline.time(end),time-audioTimelineOffset)),'linear');
             end
         end
-        limit=max(6500,ceiling.Value);
+        limit=max(rpmDefaults.hellcatMaxRPM,ceiling.Value);
         if isempty(timeline) && ~accepted
             caption='Review needed - idle preview';
         elseif isempty(timeline)

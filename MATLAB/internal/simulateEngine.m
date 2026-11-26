@@ -19,11 +19,14 @@ function simulation = simulateEngine(controlPoints,options)
     if isReference
         if ~isfield(options,'duration'), options.duration = rpmDefaults.firstPullDuration; end
         if ~isfield(options,'initialRPM'), options.initialRPM = rpmDefaults.firstPullInitialRPM; end
+        if ~isfield(options,'shiftRPM'), options.shiftRPM = rpmDefaults.firstPullShiftRPM; end
+        if ~isfield(options,'maxRPM'), options.maxRPM = rpmDefaults.firstPullMaxRPM; end
     end
-    % Eight-speed 8HP90 reference ratios, 2023 Dodge Charger specifications.
-    % https://s3.amazonaws.com/chryslermedia.iconicweb.com/mediasite/specs/2023_DG_Charger_ChargerSRT_SP.pdf
-    defaults = struct('duration',10,'idleRPM',rpmDefaults.runningIdleRPM,'shiftRPM',6200, ...
-        'maxRPM',6500,'gearCount',8,'initialRPM',rpmDefaults.runningIdleRPM,'initialGear',1, ...
+    % 2023 Challenger SRT Hellcat with the optional 8HP90 and 2.62 axle.
+    % https://s3.amazonaws.com/chryslermedia.iconicweb.com/mediasite/specs/2023_DG_Challenger_ChallengerSRT_SP.pdf
+    defaults = struct('duration',10,'idleRPM',rpmDefaults.runningIdleRPM, ...
+        'shiftRPM',rpmDefaults.automaticShiftRPM,'maxRPM',rpmDefaults.hellcatMaxRPM, ...
+        'gearCount',8,'initialRPM',rpmDefaults.runningIdleRPM,'initialGear',1, ...
         'autoShift',true,'gearRatios',rpmDefaults.gearRatios, ...
         'finalDriveRatio',rpmDefaults.finalDriveRatio, ...
         'tireRevolutionsPerMile',rpmDefaults.tireRevolutionsPerMile, ...
@@ -123,6 +126,12 @@ function simulation = simulateEngine(controlPoints,options)
     coupledHistory(1)=vehicleSpeed(1)/wheelRadius*(ratios(gear(1))*options.finalDriveRatio)*60/(2*pi);
     launchBand(1)=options.launchSlowBandRPM;
     pendingSince = 0;
+    % Fit only the high-load, high-RPM portion to Dodge's net torque anchors:
+    % 889 Nm at 4800 RPM and 535 kW (about 852 Nm) at 6000 RPM.
+    torqueRPM = [0 3300 4800 6000 6200]/rpmDefaults.hellcatMaxRPM;
+    fullLoadTorque = griddedInterpolant(torqueRPM,[0 740 889 852 820],'linear','nearest');
+    limiterReserve = min(100,.15*(options.maxRPM-options.idleRPM));
+    performanceTarget = min(options.shiftRPM,options.maxRPM-limiterReserve);
     for k = 2:numel(time)
         dt = time(k)-time(k-1);
         gear(k) = gear(k-1);
@@ -135,15 +144,8 @@ function simulation = simulateEngine(controlPoints,options)
         % Vehicle speed is a continuous state through shifts. Shaft RPM
         % approaches the new ratio while the clutch/torque converter settles.
         roadSpeed = vehicleSpeed(k-1);
-        speedFraction = max(0,rpm(k-1)/options.maxRPM);
-        torqueShape = (.68+.32*exp(-((speedFraction-.57)/.30)^2))* ...
-            max(.35,1-.28*speedFraction^4);
-        driveTorque = 850*throttle(k)^1.15*torqueShape;
-        engineLoss = 28+42*speedFraction+88*speedFraction^2+ ...
-            100*(1-throttle(k))*speedFraction;
-        roadForce = 140+.42*roadSpeed^2;
-        effectiveMass = 2100+.35*(ratio/wheelRadius)^2;
-        acceleration = ((driveTorque-engineLoss)*ratio/wheelRadius-roadForce)/effectiveMass;
+        acceleration = longitudinalAcceleration(roadSpeed,rpm(k-1),throttle(k), ...
+            ratio,options,fullLoadTorque,shiftGain(k-1));
         acceleration=creepAcceleration(acceleration,roadSpeed,gear(k),rpm(k-1),options);
         vehicleSpeed(k) = max(0,roadSpeed+dt*acceleration);
         coupledRPM = vehicleSpeed(k)/wheelRadius*ratio*60/(2*pi);
@@ -186,15 +188,24 @@ function simulation = simulateEngine(controlPoints,options)
             % downshift thresholds, confirmation, and dwell prevent hunting.
             % https://www.mathworks.com/help/simulink/slref/modeling-an-automatic-transmission-controller.html
             performance = smoothStep(min(1,max(0,(throttle(k)-.35)/.65)));
-            cruiseThreshold = min(options.shiftRPM,2300+1200*throttle(k));
-            shiftThreshold = cruiseThreshold+(options.shiftRPM-cruiseThreshold)*performance;
+            cruiseThreshold = min(performanceTarget,2300+1200*throttle(k));
+            shiftThreshold = cruiseThreshold+(performanceTarget-cruiseThreshold)*performance;
+            confirmation = .18-.14*performance;
+            predictedRPM = rpm(k)+max(0,launchSlope)*confirmation*performance;
             nextGear = gear(k);
-            if rpm(k)>=shiftThreshold && gear(k)<options.gearCount && throttle(k)>.04
+            if predictedRPM>=shiftThreshold && gear(k)<options.gearCount && throttle(k)>.04
                 nextGear = gear(k)+1;
             elseif gear(k)>1
+                lowerGears = ratios(1:gear(k)-1);
+                landingRPM = coupledRPM*lowerGears/ratios(gear(k));
+                kickdown = [];
+                if throttle(k)>=.75 && coupledRPM<.72*shiftThreshold
+                    kickdown=find(landingRPM<=.88*performanceTarget,1,'first');
+                end
                 downThreshold = options.idleRPM+350+1500*performance;
-                landing = coupledRPM*ratios(gear(k)-1)/ratios(gear(k));
-                if coupledRPM<downThreshold && landing<.88*shiftThreshold
+                if ~isempty(kickdown)
+                    nextGear = kickdown;
+                elseif coupledRPM<downThreshold && landingRPM(end)<.88*shiftThreshold
                     nextGear = gear(k)-1;
                 end
             end
@@ -202,7 +213,8 @@ function simulation = simulateEngine(controlPoints,options)
                 pendingGear = nextGear;
                 pendingSince = time(k);
             end
-            if nextGear~=gear(k) && time(k)-pendingSince>=.18
+            atLimit = nextGear>gear(k) && rpm(k)>=options.maxRPM-limiterReserve/2;
+            if nextGear~=gear(k) && (time(k)-pendingSince>=confirmation || atLimit)
                 % Use only completed, non-shifting samples from this gear.
                 % Freeze duration before the new ratio can affect the slope.
                 slope=leftRPMSlope(time,rpm,gear,shiftingSamples,k,options.shiftSlopeWindow);
@@ -212,7 +224,7 @@ function simulation = simulateEngine(controlPoints,options)
                 gear(k) = nextGear;
                 shiftingSamples(k)=true;
                 shiftFinish = time(k)+shiftDuration;
-                nextShift = shiftFinish+1;
+                nextShift = shiftFinish+1-.75*performance;
                 pendingGear = nextGear;
                 pendingSince = nextShift;
             end
@@ -254,7 +266,7 @@ function simulation = simulateEngine(controlPoints,options)
     coastCompleted = true;
     if options.presetRelease
         [tailTime,tailThrottle,tailRPM,tailGear,tailGain,tailSpeed,coastCompleted,tailEvents] = coastTail( ...
-            throttle(end),rpm(end),gear(end),shiftGain(end),ratios,options,step,vehicleSpeed(end));
+            throttle(end),rpm(end),gear(end),shiftGain(end),ratios,options,step,vehicleSpeed(end),fullLoadTorque);
         tailEvents(:,1)=tailEvents(:,1)+options.duration;
         shiftEvents=[shiftEvents;tailEvents];
         time = [time; options.duration+tailTime];
@@ -275,7 +287,11 @@ function simulation = simulateEngine(controlPoints,options)
     if ~coastCompleted
         messages(end+1) = "Coasting reached the 180-second preview limit before first-gear idle; no extra braking was applied.";
     end
-    if any(rpm>6500), messages(end+1) = "RPM exceeds the 6500 RPM reference range; sound is extrapolated."; end
+    warningRPM=rpmDefaults.hellcatMaxRPM;
+    if isReference,warningRPM=rpmDefaults.firstPullMaxRPM;end
+    if any(rpm>warningRPM)
+        messages(end+1)=sprintf('RPM exceeds the %d RPM reference range; sound is extrapolated.',warningRPM);
+    end
     if any(gear>8), messages(end+1) = "Gear exceeds the eight-speed reference; extra ratios are illustrative."; end
     simulation = struct('time',time,'throttle',throttle,'rpm',rpm,'gear',gear, ...
         'shiftGain',shiftGain,'controlPoints',controlPoints,'warning',strjoin(messages,' '), ...
@@ -332,7 +348,7 @@ function [rpm,gear,gain,options] = referenceProfile(time,ratios,options)
     end
 end
 
-function [time,throttle,rpm,gear,gain,vehicleSpeed,completed,events] = coastTail(lastThrottle,lastRPM,lastGear,lastGain,ratios,options,step,lastVehicleSpeed)
+function [time,throttle,rpm,gear,gain,vehicleSpeed,completed,events] = coastTail(lastThrottle,lastRPM,lastGear,lastGain,ratios,options,step,lastVehicleSpeed,fullLoadTorque)
     % Use road speed as the continuous state, so each downshift can raise
     % engine speed slightly while the vehicle keeps slowing. The smooth
     % speed-dependent overrun resistance avoids a forced final RPM cliff.
@@ -363,17 +379,10 @@ function [time,throttle,rpm,gear,gain,vehicleSpeed,completed,events] = coastTail
         % Use the same shaft torque, engine losses, road load, and reflected
         % inertia as the editable drive. Pedal release does not add a brake.
         engineRPM = lastRPM;
-        if k>1, engineRPM = rpm(k-1); end
+        transmitted = lastGain;
+        if k>1, engineRPM = rpm(k-1); transmitted = gain(k-1); end
         ratio = ratios(currentGear)*options.finalDriveRatio;
-        speedFraction = max(0,engineRPM/options.maxRPM);
-        torqueShape = (.68+.32*exp(-((speedFraction-.57)/.30)^2))* ...
-            max(.35,1-.28*speedFraction^4);
-        driveTorque = 850*pedal^1.15*torqueShape;
-        engineLoss = 28+42*speedFraction+88*speedFraction^2+ ...
-            100*(1-pedal)*speedFraction;
-        roadForce = 140+.42*speed^2;
-        effectiveMass = 2100+.35*(ratio/wheelRadius)^2;
-        acceleration = ((driveTorque-engineLoss)*ratio/wheelRadius-roadForce)/effectiveMass;
+        acceleration = longitudinalAcceleration(speed,engineRPM,pedal,ratio,options,fullLoadTorque,transmitted);
         acceleration=creepAcceleration(acceleration,speed,currentGear,engineRPM,options);
         speed = max(0,speed+step*acceleration);
         vehicleSpeed(k) = speed;
@@ -428,6 +437,26 @@ function [time,throttle,rpm,gear,gain,vehicleSpeed,completed,events] = coastTail
             break
         end
     end
+end
+
+function acceleration = longitudinalAcceleration(speed,rpm,pedal,ratio,options,fullLoadTorque,transmitted)
+    rpmFraction=max(0,rpm/options.maxRPM);
+    torqueShape=(.68+.32*exp(-((rpmFraction-.57)/.30)^2))* ...
+        max(.35,1-.28*rpmFraction^4);
+    loss=28+42*rpmFraction+88*rpmFraction^2+100*(1-pedal)*rpmFraction;
+    netTorque=850*pedal^1.15*torqueShape-loss;
+    % Blend into the published net-torque curve under load. A fixed .85
+    % driveline efficiency approximates the wheel torque under full boost.
+    load=smoothStep(min(1,max(0,(pedal-.45)/.55)));
+    revs=smoothStep(min(1,max(0,(rpmFraction-.40)/.36)));
+    boostBlend=load*revs;
+    netTorque=netTorque+boostBlend*(.85*fullLoadTorque(rpmFraction)-netTorque);
+    netTorque=netTorque-(1-transmitted)*max(0,netTorque);
+    wheelRadius=options.rollingRadiusMetres;
+    % Effective quadratic road load fitted for near 199 mph in seventh.
+    roadForce=140+.57*speed^2;
+    effectiveMass=2100+.35*(ratio/wheelRadius)^2;
+    acceleration=(netTorque*ratio/wheelRadius-roadForce)/effectiveMass;
 end
 
 function slope=leftRPMSlope(time,rpm,gear,excluded,index,window)
