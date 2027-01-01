@@ -45,6 +45,7 @@ end
 pitch=max(eps,pitch);
 rowPitch=interp1(time,pitch,tracks.Time,'linear');
 frequency=tracks.Hz./rowPitch;
+measured=frequency;
 groups=repmat("unassigned",height(tracks),1);
 if ismember('CandidateGroup',tracks.Properties.VariableNames)
     groups=string(tracks.CandidateGroup);
@@ -112,6 +113,30 @@ keep=false(size(energy));budgets=[128 192 192];
 for g=1:3
     ids=find(keys(:,2)==g);[~,rank]=sort(energy(ids),'descend');
     ids=ids(rank(1:min(budgets(g),numel(rank))));keep(ids)=true;
+end
+% Each whine order gets a bounded local tuning slope. Sparse observations
+% keep the original constant order. Use unsnapped data even after grouping.
+mass=accumarray(row,power);
+meanPitch=accumarray(row,rowPitch.*power)./max(mass,eps);
+dx=rowPitch-meanPitch(row);
+deviation=max(-.006,min(.006,measured./max(centers(row),eps)-1));
+slope=accumarray(row,power.*dx.*deviation)./max(accumarray(row,power.*dx.^2)+.002*mass,eps);
+slope(accumarray(row,1)<5 | keys(:,2)~=2)=0;
+model.tuningSlope=max(-.012,min(.012,slope(keep)));
+model.centerPitch=meanPitch(keep);
+% Only use repeatable spectral peaks across several RPM bins as a gentle
+% fixed-frequency resonance. A moving order alone is insufficient.
+model.resonanceHz=[];
+whine=groups=="whine";
+if nnz(whine)>=30 && numel(anchors)>=4
+    bins=round(24*log2(max(tracks.Hz(whine),100)/100))+1;
+    speedBin=1+floor(3.99*(rowPitch(whine)-min(pitch))/(max(pitch)-min(pitch)));
+    histogram=accumarray([bins speedBin],power(whine),[max(bins) 4]);
+    relative=histogram./max(max(histogram,[],1),eps);
+    support=sum(relative>.035,2);
+    evidence=sum(sqrt(relative),2).*(support>=3);
+    [strength,rank]=maxk(evidence,min(3,numel(evidence)));
+    model.resonanceHz=100*2.^((rank(strength>0)-1)/24);
 end
 model.frequencies=centers(keep);
 model.groups=names(keys(keep,2))';

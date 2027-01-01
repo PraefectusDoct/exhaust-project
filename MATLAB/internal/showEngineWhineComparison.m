@@ -1,13 +1,18 @@
 function fig=showEngineWhineComparison(report,onApply,stopOtherAudio)
 %SHOWENGINEWHINECOMPARISON Listen at matched RMS and inspect the matched pull.
 fig=uifigure('Name','Matched whine comparison','Tag','EngineWhineComparison', ...
-    'Position',[170 140 1000 610]);
-grid=uigridlayout(fig,[4 1],'RowHeight',{62,'1x','1x',34});
+    'Position',[170 100 1050 680]);
+grid=uigridlayout(fig,[5 1],'RowHeight',{66,62,'1x','1x',34});
 description=sprintf(['First Challenger pull against its reconstructed whine, using the same estimated RPM and shifts. ' ...
     'Lower comparison error is better (%.2f to %.2f). Selected model uses %d stable tracks and %d recovered fragments.\n' ...
     'Second clip and gentle simulation are an unfitted listening check. Their RPM and timing are approximate.'], ...
     report.baselineScore,report.bestScore,report.whineOrders.stableTracks,report.whineOrders.recoveredTracks);
 uilabel(grid,'Text',description,'WordWrap','on');
+a=report.baselineTerms;b=report.bestTerms;
+detail=sprintf(['%d trials · Peak error %.2f → %.2f semitones · Mix shape %.2f → %.2f dB · High/low balance error %.2f → %.2f dB\n' ...
+    'Second clip (excluded from fit) · mean band error %.2f → %.2f dB. Gear and RPM are uncertain.'], ...
+    numel(report.trialScores),a.pitch,b.pitch,a.original,b.original,a.balance,b.balance,report.transferDB);
+uilabel(grid,'Text',detail,'WordWrap','on');
 labels={'Reconstructed whine','Baseline whine','Refined whine'};
 features={report.targetFeatures,report.baselineFeatures,report.bestFeatures};
 upper=uiaxes(grid);
@@ -37,7 +42,8 @@ ylabel(lower,'Frequency (kHz)');xlabel(lower,'First-pull time (s)');
 title(lower,'Dominant peaks and up to three supported order traces');
 legend(upper,'Location','best');
 controls=uigridlayout(grid,[1 4],'ColumnWidth',{'1x',72,72,190},'Padding',[0 0 0 0]);
-captions=[labels {'Second clip · real recording','Gentle pull · simulation'}];
+captions=[labels {'First clip · original','First clip · baseline mix','First clip · fitted mix', ...
+    'Second clip · real recording','Gentle pull · baseline','Gentle pull · fitted'}];
 select=uidropdown(controls,'Items',captions,'ItemsData',1:numel(captions), ...
     'Tag','MatchedWhineAudition','Tooltip','Pick a first-pull whine or a separate gentle-pull listening check.');
 uibutton(controls,'Text','Play','ButtonPushedFcn',@playSelection);
@@ -45,9 +51,10 @@ uibutton(controls,'Text','Stop','ButtonPushedFcn',@stopPlayer);
 uibutton(controls,'Text','Use fit for this recording','Tag','ApplyMatchedWhineFit', ...
     'ButtonPushedFcn',@applyFit,'Tooltip','Apply the whine settings when simulating the matching first-pull reconstruction.');
 whineClips=matchLevel({report.reference,report.baseline,report.refined});
-gentleClips=matchLevel({report.secondClip,report.gentleDemo});
-clips=[whineClips gentleClips];
-rates=[repmat(report.Fs,1,3) report.secondRate report.Fs];
+mixClips=matchLevel({report.originalMix,report.baselineMix,report.bestMix});
+gentleClips=matchLevel({report.secondClip,report.gentleBefore,report.gentleDemo});
+clips=[whineClips mixClips gentleClips];
+rates=[repmat(report.Fs,1,6) report.secondRate report.Fs report.Fs];
 player=[];
 fig.CloseRequestFcn=@closeReport;
 styleEngineButtons(fig);

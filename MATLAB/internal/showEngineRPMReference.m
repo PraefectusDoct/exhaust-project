@@ -3,7 +3,7 @@ function fig=showEngineRPMReference(result)
 tag='EngineRPMReferenceDetails';fig=findall(groot,'Type','figure','Tag',tag);
 if isempty(fig),fig=uifigure('Name','Recording RPM reference details','Tag',tag,'Position',[200 140 1050 650]);
 else,delete(fig.Children);figure(fig);end
-grid=uigridlayout(fig,[4 1],'RowHeight',{145,140,55,'1x'});
+grid=uigridlayout(fig,[5 1],'RowHeight',{108,126,52,'1x','1.3x'});
 note="Uncalibrated source.";
 if ~isempty(result) && isfield(result,'sourceReference'),note=result.sourceReference.note;end
 uilabel(grid,'Text',sprintf(['%s\n\nSource RPM calibrates recorded frequencies; Starting RPM and Idle RPM describe the simulation. ' ...
@@ -21,4 +21,14 @@ cells=[num2cell(hypotheses.Gear) num2cell(hypotheses.Ratio) ...
     cellstr(compose('%.0f',hypotheses.RPM_at_80mph)) ...
     cellstr(compose('%.0f',hypotheses.RPM_at_90mph))];
 uitable(grid,'Data',cells,'ColumnName',{'Gear','Ratio','RPM at 60 mph','RPM at 80 mph','RPM at 90 mph'},'RowName',[]);
+if isfield(result,'sourceReference') && isfield(result.sourceReference,'estimate')
+    e=result.sourceReference.estimate;
+    if isempty(e.time),return;end
+    ax=uiaxes(grid);plot(ax,e.time,e.rpm,'LineWidth',1.3);ylabel(ax,'RPM');
+    if all(isfinite(e.prior)),hold(ax,'on');plot(ax,e.time,e.prior,'--');end
+    yyaxis(ax,'right');plot(ax,e.time,100*e.confidence);ylim(ax,[0 100]);ylabel(ax,'Confidence (%)');
+    xlabel(ax,'Excerpt time (s)');
+    if e.used,title(ax,'Audio estimate in use · dashed line shows prior when available');
+    else,title(ax,'Diagnostic estimate only · existing calibration retained');end
+end
 end

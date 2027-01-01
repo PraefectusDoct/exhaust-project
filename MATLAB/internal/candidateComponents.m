@@ -84,6 +84,18 @@ end
 [evidence,trajectories] = candidateWhineEvidence(trackIds,ids,observationTime, ...
     centers,observationAmplitude,engineMaxHz,whineMinHz);
 eligible = whineCoverage>=options.TrackCoverage & medianHz>=whineMinHz & minimum>engineMaxHz;
+% Compare fitted ridges to natural-aspiration controls. Frequency proximity
+% alone cannot promote noise, and the engine candidate remains untouched.
+evidence.ControlContrastDB=zeros(size(trackIds));
+if ~isempty(ids) && isfield(result,'reference')
+    [db,floorDB]=engineToneContrast(result.reference,fs,observationTime,centers);
+    energy=observationAmplitude.^2;
+    relative=accumarray(index,energy.*(db-floorDB))./max(accumarray(index,energy),eps);
+    evidence.ControlContrastDB=relative;
+    adjustment=max(-.075,min(.065,.025*relative));
+    adjustment(~eligible | evidence.FamilyEvidence<.45)=0;
+    evidence.WhineConfidence=min(1,max(0,evidence.WhineConfidence+adjustment));
+end
 convincing = eligible & evidence.WhineConfidence>=options.TrackConfidence;
 trackLabels(convincing) = "whine";
 result.componentTrackSummary = table(trackIds,minimum,medianHz,maximum, ...

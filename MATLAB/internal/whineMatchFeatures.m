@@ -1,0 +1,31 @@
+function data=whineMatchFeatures(audio,fs,minHz,shiftTimes)
+% Keep absolute clock, peak frequencies and whine-to-engine balance.
+width=round(.04*fs);
+[~,f,t,p]=spectrogram(audio,hann(width,'periodic'),round(.5*width),2^nextpow2(width),fs,'psd');
+edges=logspace(log10(minHz),log10(min(14000,.48*fs)),19);
+pooled=zeros(18,numel(t));
+for k=1:18
+    pooled(k,:)=sum(p(f>=edges(k)&f<edges(k+1),:),1);
+end
+total=sum(pooled,1);
+scale=max(mean(total),realmin);
+low=sum(p(f>=60&f<1500,:),1);
+band=f>=minHz & f<min(10000,.48*fs);
+p=p(band,:);f=f(band);
+peaks=p.*(p>circshift(p,1,1)&p>=circshift(p,-1,1));
+[power,index]=maxk(peaks,min(5,numel(f)),1);
+relative=power./max(sum(p,1),realmin);
+level=10*log10(max(total/scale,1e-7));
+% Measure the drop time relative to each scheduled gear change.
+dips=zeros(size(shiftTimes));
+for k=1:numel(shiftTimes)
+    times=find(abs(t-shiftTimes(k))<=.115);
+    [~,j]=min(level(times));
+    dips(k)=t(times(j));
+end
+data=struct('time',t,'relativeDB',10*log10(max(pooled/scale,1e-6)), ...
+    'levelDB',level,'ridgeHz',reshape(f(index(1,:)),1,[]),'peakHz',f(index), ...
+    'peakDB',10*log10(max(power/scale,1e-7)),'peakWeight',relative, ...
+    'balanceDB',10*log10(max(scale,eps)/max(mean(low),eps)), ...
+    'tonality',sum(relative,1),'dips',dips,'frameWeight',total/max(max(total),eps),'bandEdges',edges);
+end

@@ -6,6 +6,7 @@ settings=engineRPMDefaults;
 reference=struct('known',false,'referenceRPM',NaN,'anchorPosition',"middle", ...
     'sourceRPMTime',[],'sourceRPMValues',[],'sourceGearTime',[],'sourceGearValues',[], ...
     'note',"Uncalibrated source. Set Source RPM anchor manually; the default is not a measurement.");
+reference.crossesEdit=false;
 audioFolder=engineAudioFolder();
 path=replace(lower(string(path)),"\","/");
 isFile=@(name)strcmp(path,replace(lower(string(fullfile(audioFolder,name))),"\","/"));
@@ -38,6 +39,7 @@ elseif isFile('sounds.mp3') && bounds(2)<=settings.firstPullDuration+.002
 elseif isFile('sounds.mp3') && bounds(1)>=settings.firstPullDuration-.002
     reference.note="Low-priority second clip: reported 60 to 80–90 mph after steady highway cruising, no audible shifts within the edit. A high cruising gear is plausible, but a pre-clip downshift is unknown. No automatic RPM/gear is assigned; use the road-speed hypotheses only as context.";
 elseif isFile('sounds.mp3')
+    reference.crossesEdit=true;
     reference.note="Selection crosses the two sounds.mp3 recordings. Select one clip before calibrating RPM; the cut is not an engine-speed change.";
 end
 end

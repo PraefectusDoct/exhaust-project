@@ -1,4 +1,4 @@
-function [audio,fs,diagnostics] = renderEngineSimulation(result,simulation,options)
+function [audio,fs,diagnostics,stems] = renderEngineSimulation(result,simulation,options)
 %RENDERENGINESIMULATION Render candidate stems and reconstructed auxiliary sounds.
 % The third output maps a possible startup prefix to the simulation clock.
 % All candidate renders use the same full-mix normalization, preserving sums.
@@ -9,6 +9,7 @@ defaults=struct('referenceRPM',rpmDefaults.manualReferenceRPM,'noiseLevel',1,'co
     'engineStrength',1,'whineStrength',1,'rpmSensitivity',1, ...
     'engineRPMExponent',.2,'whineRPMExponent',-.5,'idleStrength',.6, ...
     'transientWhineStrength',.35,'spectralEvolution',1,'whineAttack',.10,'whineRelease',.30, ...
+    'dynamicWhine',true,'mechanicalDetail',true, ...
     'whineOrderMode',0,'whinePedalExponent',.7,'whineShiftDepth',1,'whineReferenceGain',1, ...
     'idleFadeInSeconds',7,'idleReleaseSeconds',.04, ...
     'idleAttackSeconds',.12,'idleFullRPM',800,'idleCeilingRPM',1500, ...
@@ -69,7 +70,7 @@ diagnostics=struct('startupSampleCount',0,'startupDuration',0, ...
     'downshiftWhineStrength',options.downshiftWhineStrength, ...
     'downshiftWhineEnvelope',zeros(0,1),'downshiftWhineGain',zeros(0,1), ...
     'downshiftWhineEventTimes',zeros(0,1));
-if isempty(t), audio=zeros(0,1); return; end
+if isempty(t), audio=zeros(0,1);stems=zeros(0,3);return; end
 rpm=interp1(simulation.time,simulation.rpm,t,'linear');
 gear=ones(size(t));
 if isfield(simulation,'gear'),gear=interp1(simulation.time,simulation.gear,t,'previous');end
@@ -94,12 +95,15 @@ controlPedal=interp1(simulation.time,simulation.throttle,controlTime,'linear');
 speed=min(1,max(0,(controlRPM-idleRPM)/max(1,ceilingRPM-idleRPM)));
 coast=.22+.36*sqrt(speed);
 engineTarget=coast+(1-coast).*controlPedal;
-whineTarget=(.16+.84*controlPedal.^options.whinePedalExponent).*(.35+.65*sqrt(speed));
 engineLevel=smoothControl(controlTime,engineTarget,.06,.25);
 pedalRate=[0;max(0,diff(controlPedal)./diff(controlTime))];
 transient=smoothControl(controlTime,min(1,pedalRate/4),.03,.25);
-whineTarget=whineTarget.*(1+options.transientWhineStrength*transient);
-whineLevel=smoothControl(controlTime,whineTarget,options.whineAttack,options.whineRelease);
+controlShift=interp1(simulation.time,simulation.shiftGain,controlTime,'linear');
+[whineLevel,boost,bypass]=engineWhineControl(controlTime,controlPedal,speed,controlShift,transient,options);
+options.blowerLoad=boost;
+options.blowerTime=controlTime;
+diagnostics.boost=boost;
+diagnostics.bypass=bypass;
 ratio=max(.25,controlRPM/options.referenceRPM);
 engineLevel=options.engineStrength*engineLevel.* ...
     ratio.^(options.engineRPMExponent*options.rpmSensitivity);
@@ -370,6 +374,13 @@ diagnostics.downshiftWhineEventTimes=downshiftTimes;
 diagnostics.controlTime=controlTime;
 diagnostics.engineLevel=engineLevel;
 diagnostics.whineLevel=whineLevel;
+if nargout>=4
+    diagnostics.whineGain=whineGain;
+    diagnostics.speedFraction=speed;
+    diagnostics.pedal=controlPedal;
+    diagnostics.shiftControl=controlShift;
+    diagnostics.whineScale=options.whineStrength*ratio.^(options.whineRPMExponent*options.rpmSensitivity).*downshiftGain;
+end
 diagnostics.driveTime=t;
 diagnostics.idleBlend=idleBlend;
 diagnostics.prefixIdleBlend=prefixIdleBlend;

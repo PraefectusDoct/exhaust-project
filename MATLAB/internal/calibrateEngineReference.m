@@ -82,6 +82,11 @@ function report = calibrateEngineReference(result,sourcePath,options)
     settings.sourceRPMValues=sourceSimulation.rpm;
     settings.sourceGearTime=sourceSimulation.time;
     settings.sourceGearValues=sourceSimulation.gear;
+    if isfield(result,'sourceReference') && isequal(options.shiftTimes(:),rpmDefaults.firstPullShiftTimes(:)) ...
+            && ~isempty(result.sourceReference.sourceRPMTime)
+        settings.sourceRPMTime=result.sourceReference.sourceRPMTime;
+        settings.sourceRPMValues=result.sourceReference.sourceRPMValues;
+    end
     if isfield(options,'baselineSettings'), settings=mergeSettings(settings,options.baselineSettings); end
     maxEvaluations=120;
     if isfield(options,'maxEvaluations'), maxEvaluations=options.maxEvaluations; end
@@ -145,7 +150,7 @@ function report = calibrateEngineReference(result,sourcePath,options)
         'baselineSections',engineCalibrationSections(referenceFeatures,baselineFeatures), ...
         'bestSections',engineCalibrationSections(referenceFeatures,bestFeatures), ...
         'simulationOptions',bestSimulation.options,'objectiveVersion','multires-v4-rpm-anchor','target','reconstruction', ...
-        'sourceRPMMappingVersion','rpm-anchor-v1', ...
+        'sourceRPMMappingVersion','rpm-harmonics-v2', ...
         'note',"First interval [0,3.2] only. Shape, ridge, envelope, modulation and shift-flux errors use fixed audio time and RMS normalization. RPM and shifts are fitted proxies, not telemetry; no second-clip evaluation.");
 
     function evaluate(candidate,phase)

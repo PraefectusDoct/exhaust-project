@@ -3,7 +3,7 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
     if nargin<4, requestReview = []; end
     rpmDefaults=engineRPMDefaults;
     layout = uigridlayout(parent,[2 2],'ColumnWidth',{'3x','7x'},'RowHeight',{'1x',78});
-    sidebar = uigridlayout(layout,[3 1],'RowHeight',{1540,146,500},'Scrollable','on');
+    sidebar = uigridlayout(layout,[3 1],'RowHeight',{1620,146,500},'Scrollable','on');
     settings = uigridlayout(sidebar,[35 2],'RowHeight', ...
         {24,28,24,200,28,24,28,28,24,28,24,28,24,28,24,28,24,28,24,28,24,28,28,28,24,28,24,28,30,30,28,28,100,28,28});
     settings.Scrollable = 'off';
@@ -98,6 +98,13 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
     startingFuel.Tag='StartingFuelGallons';
     startingFuel.Layout.Row=35;startingFuel.Layout.Column=2;
     startingFuel.ValueChangedFcn=@updateFuel;
+    settings.RowHeight=[settings.RowHeight {28,28}];
+    dynamicWhine=uicheckbox(settings,'Text','Model boost and individual whine tones', ...
+        'Tag','DynamicWhine','Value',true,'ValueChangedFcn',@commitPoints);
+    dynamicWhine.Layout.Row=36;dynamicWhine.Layout.Column=[1 2];
+    detailWhine=uicheckbox(settings,'Text','Crank ripple and intake resonance', ...
+        'Tag','MechanicalWhineDetail','Value',true,'ValueChangedFcn',@commitPoints);
+    detailWhine.Layout.Row=37;detailWhine.Layout.Column=[1 2];
     labelAt('First-clip reference fit',19,2);
     calibrateButton=uibutton(settings,'Text','Fit first-clip balance', ...
         'ButtonPushedFcn',@calibrateReference,'Tag','CalibrateReference');
@@ -255,6 +262,8 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
         diagnosticsButton,'First-clip diagnostics','After fitting, inspect short sections for low, whine-range and high-frequency level differences, spectral shape and ridge errors. Targets the first clip reconstruction only; signed level differences are simulated minus reference.'
         whineCompare,'Matched whine comparison','Compare reconstructed and simulated whine at the same estimated RPM and shifts. Tests order tracking, recovery of related tones, and the whine response around onset and shifts.'
         useWhineFit,'Use matched whine fit','Apply the selected whine changes to the matching first-pull source. Uncheck and regenerate for the previous sound.'
+        dynamicWhine,'Dynamic whine','Model bypass opening, boost response and individual tone changes. Clear to hear the previous whine behavior. Estimated load is not measured boost.'
+        detailWhine,'Mechanical detail','Add subtle crank-synchronous variation to dynamic whine. Resonance requires a repeated frequency peak across different speeds.'
         calibrateButton,'First-clip fit','Fit only sounds.mp3 from 0 to 3.2 seconds with a bounded engine/whine level search and an estimated four-shift profile. Applies to the Challenger reference test, not a validated general vehicle model.'
         soundComponent,'Sound component','Listen to all sound, engine candidates, whine candidates, or unassigned tones and residual noise. These groups are estimates from tone behavior, not confirmed physical sources. Changing this selection regenerates the simulation audio.'
         addButton,'Add point','Add a throttle point at the midpoint of the largest gap. Then edit the table row or drag its marker.'
@@ -310,7 +319,8 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
         data=getResult();
         if isempty(data) || ~isfield(data,'sourcePath'),return;end
         key=string(data.sourcePath)+"|"+string(mat2str(data.sourceBounds));
-        reference=engineSourceReference(data.sourcePath,data.sourceBounds);
+        if isfield(data,'sourceReference'),reference=data.sourceReference;
+        else,reference=engineSourceReference(data.sourcePath,data.sourceBounds);end
         if useSourceAnchors.Value
             if (force || key~=sourceCalibrationKey) && reference.known
                 referenceRPM.Value=reference.referenceRPM;
@@ -399,6 +409,7 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
             'includeUnassigned',includeUnassigned.Value,'downshiftWhineStrength',downshiftWhine.Value, ...
             'textureEvolution',textureEvolution.Value,'unassignedStrength',unassignedStrength.Value, ...
             'unassignedPitchSensitivity',unassignedPitch.Value,'unassignedRPMExponent',unassignedRPM.Value, ...
+            'dynamicWhine',dynamicWhine.Value,'mechanicalDetail',detailWhine.Value, ...
             'useSourceCalibration',useSourceAnchors.Value);
         % Keep the edited first-pull comparison aligned with its existing
         % source RPM reference when the normal driving controls are defaults.
@@ -413,6 +424,7 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
         options=mergeSettings(options,current);
         if useWhineFit.Value && matchesWhineSource(simulationSource(),appliedWhineReport)
             options=mergeSettings(options,appliedWhineReport.settings);
+            options.mechanicalDetail=detailWhine.Value;
         end
         if ~useSourceAnchors.Value
             fields={'sourceRPMTime','sourceRPMValues','sourceGearTime','sourceGearValues'};
@@ -431,7 +443,7 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
             'calibrationReport',calibrationReport);
         fields={preset,duration,referenceRPM,idle,shift,ceiling,gears,initialGear,initialRPM, ...
             volume,engineStrength,whineStrength,rpmSensitivity,transientWhine,spectralEvolution,soundComponent,resetOnStop, ...
-            includeUnassigned,downshiftWhine,textureEvolution,unassignedStrength,unassignedPitch,unassignedRPM,autoGenerate,useSourceAnchors,startingFuel};
+            includeUnassigned,downshiftWhine,textureEvolution,unassignedStrength,unassignedPitch,unassignedRPM,autoGenerate,useSourceAnchors,startingFuel,dynamicWhine,detailWhine};
         state.values=cellfun(@(field)field.Value,fields,'UniformOutput',false);
     end
 
@@ -439,7 +451,7 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
         stopPlayback();
         fields={preset,duration,referenceRPM,idle,shift,ceiling,gears,initialGear,initialRPM, ...
             volume,engineStrength,whineStrength,rpmSensitivity,transientWhine,spectralEvolution,soundComponent,resetOnStop, ...
-            includeUnassigned,downshiftWhine,textureEvolution,unassignedStrength,unassignedPitch,unassignedRPM,autoGenerate,useSourceAnchors,startingFuel};
+            includeUnassigned,downshiftWhine,textureEvolution,unassignedStrength,unassignedPitch,unassignedRPM,autoGenerate,useSourceAnchors,startingFuel,dynamicWhine,detailWhine};
         if ~isstruct(state) || ~isfield(state,'points')
             error('The saved throttle editor state is incompatible with this version.');
         end
@@ -459,7 +471,8 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
         if isfield(state,'selected'),selected=state.selected;end
         presetRelease=state.presetRelease;
         if isfield(state,'calibrationReport'),calibrationReport=state.calibrationReport;end
-        if ~isempty(calibrationReport) && ~isfield(calibrationReport,'sourceRPMMappingVersion')
+        if ~isempty(calibrationReport) && (~isfield(calibrationReport,'sourceRPMMappingVersion') || ...
+                ~strcmp(calibrationReport.sourceRPMMappingVersion,'rpm-harmonics-v2'))
             calibrationReport=[];
         end
         accepted=false;
@@ -580,6 +593,8 @@ function api = engineSimulationTab(parent,getResult,stopComparison,requestReview
         enabled=matchesWhineSource(simulationSource(),report);
         if ~enabled,return;end
         appliedWhineReport=report;
+        dynamicWhine.Value=true;
+        detailWhine.Value=~isfield(report.settings,'mechanicalDetail') || report.settings.mechanicalDetail;
         useWhineFit.Enable='on';
         useWhineFit.Value=true;
         commitPoints();
