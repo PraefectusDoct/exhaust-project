@@ -27,8 +27,16 @@ for k=1:numel(shiftTimes)
     sortedLvl=sort(lvlWin);
     q75=sortedLvl(max(1,round(.75*numel(sortedLvl))));
     depth=max(0,q75-lvlWin);
+    prom=zeros(size(lvlWin));
+    for i=2:numel(lvlWin)-1
+        prom(i)=max(0,min(max(lvlWin(1:i)),max(lvlWin(i:end)))-lvlWin(i));
+    end
+    [~,peakIdx]=max(lvlWin);
+    edgeDrop=peakIdx>1 && peakIdx<numel(lvlWin)-1 && ...
+        (lvlWin(peakIdx)-min(lvlWin(1:peakIdx)))>.5 && ...
+        (lvlWin(peakIdx)-min(lvlWin(peakIdx+1:end)))>=3;
     w=exp((depth-max(depth))/.75).*(depth>.25);
-    if sum(w)<=eps
+    if (max(prom)<=.35 && ~edgeDrop) || sum(w)<=eps
         dips(k)=mean(tWin);
     else
         dips(k)=sum(w.*tWin)/sum(w);
