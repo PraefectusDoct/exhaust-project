@@ -5,7 +5,7 @@ function features = engineCalibrationFeatures(audio,fs,duration)
     count=min(numel(audio),round(duration*fs)); audio=audio(1:count);
     audio=audio/max(sqrt(mean(audio.^2)),1e-12);
     targetFs=32000;
-    if fs~=targetFs, audio=resample(audio,targetFs,fs); end
+    audio=engineResample(audio,fs,targetFs);
     fs=targetFs;
     time=linspace(.02,duration-.02,96);
     edges=logspace(log10(35),log10(15800),49);

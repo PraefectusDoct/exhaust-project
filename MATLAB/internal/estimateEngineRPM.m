@@ -4,7 +4,7 @@ function estimate=estimateEngineRPM(audio,fs,reference)
 % harmonics above the local floor. Require independent peaks to move a prior.
 estimate=struct('time',[],'rpm',[],'prior',[],'confidence',[],'used',false);
 if numel(audio)<.18*fs || fs<3000 || ~all(isfinite(audio(:))),return;end
-x=resample(double(audio(:)),4000,round(fs));
+x=engineResample(double(audio(:)),round(fs),4000);
 % Work in small blocks so lengthy selections do not allocate a full STFT.
 centers=(201:80:numel(x)-199)';
 t=(centers-1)/4000;

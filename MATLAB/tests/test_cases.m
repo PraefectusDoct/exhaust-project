@@ -6,6 +6,11 @@ addpath(fullfile(fileparts(fileparts(mfilename('fullpath'))),'internal'));
 fs = 24000;
 t = (0:fs/2-1)'/fs;
 known = .6*cos(2*pi*143.7*t+.4)+.15*cos(2*pi*8345.2*t-1.1);
+% RPM estimation must resample successfully on the same pool as Engine Preview.
+for input = {known,known(1)}
+    future = parfeval(backgroundPool,@engineResample,1,input{1},fs,4000);
+    assert(max(abs(fetchOutputs(future)-resample(input{1},4000,fs)))<1e-10);
+end
 source = struct('audio',known,'Fs',fs);
 fit = reconstructTones(source,8,-45,[30 11000],[0 1 1;.5 1 1],65);
 assert(all(isfinite(fit.reconstruction)));

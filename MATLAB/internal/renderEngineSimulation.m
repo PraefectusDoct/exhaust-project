@@ -442,8 +442,7 @@ x=min(1,max(0,x)); y=x.^2.*(3-2*x);
 end
 
 function clip=atSampleRate(source,fs)
-clip=source.audio(:);
-if source.Fs~=fs, clip=resample(clip,fs,source.Fs); end
+clip=engineResample(source.audio(:),source.Fs,fs);
 end
 
 function clip=steadyIdleLoop(clip,fs)
