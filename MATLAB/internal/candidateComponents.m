@@ -104,6 +104,7 @@ result.componentTrackSummary = table(trackIds,minimum,medianHz,maximum, ...
 result.componentTrackSummary = [result.componentTrackSummary evidence];
 centralLabels = strings(0,1);
 centralHz = zeros(0,1);
+promotedFrames = recoverHalfCompanionObservations(result,hasBands,trackIds,trackLabels,engineMaxHz,whineMinHz,fs);
 if hasBands
     for band = 1:numel(result.bandFrames)
         frames = result.bandFrames{band};
@@ -117,6 +118,9 @@ if hasBands
         for frame = 1:numel(frames)
             tones = frames{frame};
             groups = labelsFor(tones,half,trackIds,trackLabels,engineMaxHz,whineMinHz);
+            if ~isempty(promotedFrames) && any(promotedFrames{band}{frame})
+                groups(promotedFrames{band}{frame}) = "whine";
+            end
             tones.CandidateGroup = groups;
             frames{frame} = tones;
             start = round(result.bandFrameStartSeconds{band}(frame)*fs)+1;
@@ -148,18 +152,28 @@ if hasBands
         centralHz = [centralHz;middle.Hz]; %#ok<AGROW>
     end
 end
+promotedKeys = promotedKeysFromFrames(result,promotedFrames,fs);
 if isfield(result,'frameTones')
     half = max(0,(round(result.frameDuration*fs)-1)/(2*fs));
     for frame = 1:numel(result.frameTones)
         tones = result.frameTones{frame};
         tones.CandidateGroup = labelsFor(tones,half,trackIds,trackLabels, ...
             engineMaxHz,whineMinHz);
+        if ~isempty(promotedKeys) && ~isempty(tones)
+            frameCenter = result.bandFrameStartSeconds{end}(frame)+half;
+            tones.CandidateGroup = applyPromotedKeys(tones.CandidateGroup, ...
+                repmat(frameCenter,height(tones),1),tones.Hz,promotedKeys);
+        end
         result.frameTones{frame} = tones;
     end
 end
 if isfield(result,'tracks')
     tones = result.tracks;
     tones.CandidateGroup = labelsFor(tones,0,trackIds,trackLabels,engineMaxHz,whineMinHz);
+    if ~isempty(promotedKeys) && ~isempty(tones)
+        tones.CandidateGroup = applyPromotedKeys(tones.CandidateGroup, ...
+            tones.Time,tones.Hz,promotedKeys);
+    end
     result.tracks = tones;
 end
 if ~isfield(result,'model'), result.model = struct('tones',result.tones); end
@@ -248,4 +262,100 @@ labels = repmat("unassigned",size(minimum));
 % If editable thresholds overlap, their shared region remains uncertain.
 engine = maximum<=engineMaxHz & maximum<whineMinHz;
 labels(engine) = "engine";
+end
+
+function promoted = recoverHalfCompanionObservations(result,hasBands,trackIds,trackLabels,engineMaxHz,whineMinHz,fs)
+% Promote unassigned 0.5x observations paired with accepted 2.2-3.2 kHz
+% whine triads while leaving engine-band observations untouched.
+promoted = {};
+if ~hasBands || numel(result.bandFrames)<2 || ~isfield(result,'reference') || isempty(result.reference)
+    return;
+end
+hiFrames = result.bandFrames{end};
+hiHalf = (round(result.bandFrameDurations(end)*fs)-1)/(2*fs);
+hiCenters = result.bandFrameStartSeconds{end}(:)+hiHalf;
+hasTriad = false(numel(hiCenters),1);
+whine1x = cell(numel(hiCenters),1);
+for i = 1:numel(hiFrames)
+    tones = hiFrames{i};
+    if isempty(tones), continue; end
+    groups = labelsFor(tones,hiHalf,trackIds,trackLabels,engineMaxHz,whineMinHz);
+    w = tones.Hz(groups=="whine" & tones.Hz>=2200 & tones.Hz<=3200);
+    if isempty(w), continue; end
+    good = zeros(0,1);
+    for k = 1:numel(w)
+        f1 = w(k);
+        if any(abs(tones.Hz-1.5*f1)./(1.5*f1)<=0.01) || any(abs(tones.Hz-2*f1)./(2*f1)<=0.01)
+            good(end+1,1) = f1; %#ok<AGROW>
+        end
+    end
+    if ~isempty(good)
+        hasTriad(i) = true;
+        whine1x{i} = good;
+    end
+end
+if ~any(hasTriad), return; end
+promoted = cell(1,numel(result.bandFrames));
+for b = 1:numel(result.bandFrames)
+    frames = result.bandFrames{b};
+    half = (round(result.bandFrameDurations(b)*fs)-1)/(2*fs);
+    centers = result.bandFrameStartSeconds{b}(:)+half;
+    matched = cell(numel(frames),1);
+    matchedTimes = zeros(0,1);
+    for i = 1:numel(frames)
+        tones = frames{i};
+        m = false(height(tones),1);
+        if ~isempty(tones)
+            [~,hiIdx] = min(abs(hiCenters-centers(i)));
+            if abs(hiCenters(hiIdx)-centers(i))<=0.05 && hasTriad(hiIdx)
+                groups = labelsFor(tones,half,trackIds,trackLabels,engineMaxHz,whineMinHz);
+                wList = whine1x{hiIdx};
+                for r = 1:height(tones)
+                    if groups(r)~="unassigned", continue; end
+                    if any(abs(tones.Hz(r)-0.5*wList)./(0.5*wList)<=0.01)
+                        m(r) = true;
+                    end
+                end
+            end
+        end
+        matched{i} = m;
+        if any(m), matchedTimes(end+1,1) = centers(i); end %#ok<AGROW>
+    end
+    promoted{b} = cell(numel(frames),1);
+    for i = 1:numel(frames)
+        tones = frames{i};
+        m = matched{i};
+        p = false(size(m));
+        if any(m)
+            nearby = matchedTimes(abs(matchedTimes-centers(i))<=0.12);
+            if ~isempty(nearby) && (max(nearby)-min(nearby))>=0.10
+                [dbObs,flrObs] = engineToneContrast(result.reference,fs, ...
+                    repmat(centers(i),nnz(m),1),tones.Hz(m));
+                p(m) = (dbObs-flrObs)>0;
+            end
+        end
+        promoted{b}{i} = p;
+    end
+end
+end
+
+function keys = promotedKeysFromFrames(result,promotedFrames,fs)
+keys = zeros(0,2);
+for b = 1:numel(promotedFrames)
+    half = (round(result.bandFrameDurations(b)*fs)-1)/(2*fs);
+    for f = 1:numel(promotedFrames{b})
+        mask = promotedFrames{b}{f};
+        if any(mask)
+            t = result.bandFrameStartSeconds{b}(f)+half;
+            keys = [keys; repmat(t,nnz(mask),1), result.bandFrames{b}{f}.Hz(mask)]; %#ok<AGROW>
+        end
+    end
+end
+end
+
+function groups = applyPromotedKeys(groups,times,hz,keys)
+for k = 1:size(keys,1)
+    hit = groups=="unassigned" & abs(times-keys(k,1))<1e-4 & abs(hz-keys(k,2))<1e-6;
+    groups(hit) = "whine";
+end
 end

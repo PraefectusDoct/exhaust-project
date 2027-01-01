@@ -16,12 +16,23 @@ peaks=p.*(p>circshift(p,1,1)&p>=circshift(p,-1,1));
 [power,index]=maxk(peaks,min(5,numel(f)),1);
 relative=power./max(sum(p,1),realmin);
 level=10*log10(max(total/scale,1e-7));
-% Measure the drop time relative to each scheduled gear change.
+% Measure the drop time relative to each scheduled gear change using a
+% depth-weighted Boltzmann centroid to avoid quantization cliffs near tied dips.
 dips=zeros(size(shiftTimes));
 for k=1:numel(shiftTimes)
     times=find(abs(t-shiftTimes(k))<=.115);
-    [~,j]=min(level(times));
-    dips(k)=t(times(j));
+    if isempty(times), dips(k)=shiftTimes(k); continue; end
+    tWin=reshape(t(times),[],1);
+    lvlWin=reshape(level(times),[],1);
+    sortedLvl=sort(lvlWin);
+    q75=sortedLvl(max(1,round(.75*numel(sortedLvl))));
+    depth=max(0,q75-lvlWin);
+    w=exp((depth-max(depth))/.75).*(depth>.25);
+    if sum(w)<=eps
+        dips(k)=mean(tWin);
+    else
+        dips(k)=sum(w.*tWin)/sum(w);
+    end
 end
 data=struct('time',t,'relativeDB',10*log10(max(pooled/scale,1e-6)), ...
     'levelDB',level,'ridgeHz',reshape(f(index(1,:)),1,[]),'peakHz',f(index), ...

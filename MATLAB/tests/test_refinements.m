@@ -40,6 +40,13 @@ assert(max(fastDiag.whineLevel)>max(slowDiag.whineLevel));
 assert(abs(fastDiag.whineLevel(end)-slowDiag.whineLevel(end))<.02);
 self=engineCalibrationFeatures(mix,fit.Fs,3.2);
 assert(engineCalibrationScore(self,self)==0);
+% Verify 0.5x triad-supported companion recovery preserves engine stem, closure, and NA selectivity.
+ch=comparison.results{1};
+assert(norm(ch.components.engine+ch.components.whine+ch.components.unassigned-ch.reconstruction)<1e-8);
+assert(comparison.rows.WhinePowerShare(1)>.055 && comparison.rows.WhinePowerShare(3)<.002);
+if size(comparison.rows,1)>=4
+    assert(comparison.rows.WhinePowerShare(4)<.02);
+end
 report=struct('fit',fitReport,'comparison',comparison,'passed',true);
 fprintf('Refinement checks passed: bounded improvement, RT negative comparison, stem sums, dynamic rendering and transient response.\n');
 end
